@@ -463,6 +463,7 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                 onOpenMediaAccess = viewModel::openNotificationListenerSettings,
                 onPreviewMusic = viewModel::previewMusicIsland,
                 onPreviewCall = viewModel::previewCallIsland,
+                onCheckUpdates = viewModel::checkForUpdates,
                 onStopPreview = viewModel::stopIslandPreview,
                 onUnhideApp = viewModel::toggleHidden,
                 onSetDefaultLauncher = {

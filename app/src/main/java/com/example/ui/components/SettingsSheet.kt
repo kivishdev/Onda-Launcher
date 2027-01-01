@@ -42,6 +42,7 @@ import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -119,6 +120,7 @@ fun SettingsSheet(
     onUnhideApp: (InstalledApp) -> Unit,
     onSetDefaultLauncher: () -> Unit,
     onRefreshApps: () -> Unit,
+    onCheckUpdates: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -387,6 +389,16 @@ fun SettingsSheet(
                                         isPositiveState = hasNotificationAccess,
                                         tag = "settings_media_access_row",
                                         onClick = onOpenMediaAccess,
+                                    )
+                                    SectionCardDivider()
+                                    ActionRowItem(
+                                        icon = Icons.Outlined.SystemUpdate,
+                                        title = "Check for updates",
+                                        subtitle = "Current version: v${com.example.BuildConfig.VERSION_NAME}",
+                                        actionLabel = "Check",
+                                        isPositiveState = false,
+                                        tag = "settings_check_updates_row",
+                                        onClick = onCheckUpdates,
                                     )
                                 }
                                 Text(
