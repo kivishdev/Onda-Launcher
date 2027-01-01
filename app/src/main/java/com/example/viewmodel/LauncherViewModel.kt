@@ -1176,6 +1176,38 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            Toast.makeText(appContext, "Checking for updates...", Toast.LENGTH_SHORT).show()
+            val result = com.example.data.OtaUpdateHelper.checkForUpdate()
+            result.onSuccess { info ->
+                if (info.isUpdateAvailable) {
+                    Toast.makeText(
+                        appContext,
+                        "Update available: ${info.latestVersion}",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(info.downloadUrl)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    runCatching { appContext.startActivity(intent) }
+                } else {
+                    Toast.makeText(
+                        appContext,
+                        "You're on the latest version (${info.latestVersion})",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }.onFailure {
+                Toast.makeText(
+                    appContext,
+                    "Could not check for updates",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
     override fun onCleared() {
         launcherCallbackSubscription?.close()
         launcherCallbackSubscription = null
