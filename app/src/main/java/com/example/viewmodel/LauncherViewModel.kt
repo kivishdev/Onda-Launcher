@@ -491,7 +491,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             return fallbackVisible.filter { it.label.lowercase().contains(q) }
         }
         val rankedIds = engine.searchAppIds(query)
-        return resolveApps(rankedIds, map)
+        val ranked = resolveApps(rankedIds, map)
+        if (ranked.isNotEmpty()) return ranked
+        if (query.isBlank()) return fallbackVisible
+        val q = query.trim().lowercase()
+        return fallbackVisible.filter {
+            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        }
     }
 
     private fun resolveApps(
@@ -881,31 +887,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun launchWithSpringTransition(app: InstalledApp, anchorY: Float) {
         val now = System.currentTimeMillis()
         engine.recordLaunch(app.packageName, now)
-        engine.triggerAppOpen(anchorY)
         _uiState.update {
             it.copy(
-                launchingApp = app,
+                launchingApp = null,
                 isSearchOpen = false,
                 selectedAppForMenu = null,
+                searchQuery = "",
+                smartResult = null,
             )
         }
-        requestFrame()
-
+        val ok = repository.launchApp(app)
+        if (!ok) {
+            Toast.makeText(appContext, "Could not open ${app.label}", Toast.LENGTH_SHORT).show()
+        }
         viewModelScope.launch {
-            try {
-                preferences.recordLaunch(app.packageName, now)
-                // Shorter snappy handoff on 2 GB RAM phones so the target app starts sooner.
-                delay(if (repository.isLowRamDevice) 110L else 190L)
-                val ok = repository.launchApp(app)
-                if (!ok) {
-                    Toast.makeText(appContext, "Could not open ${app.label}", Toast.LENGTH_SHORT).show()
-                }
-                delay(if (ok) 260L else 60L)
-            } finally {
-                engine.triggerAppClose()
-                _uiState.update { it.copy(launchingApp = null, searchQuery = "", smartResult = null) }
-                requestFrame()
-            }
+            preferences.recordLaunch(app.packageName, now)
         }
     }
 
