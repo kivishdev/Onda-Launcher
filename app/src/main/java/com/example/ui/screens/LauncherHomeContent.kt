@@ -441,20 +441,8 @@ fun LauncherHomeContent(
                         val favoritePkgs = remember(favorites) {
                             favorites.mapTo(HashSet()) { it.packageName }
                         }
-                        val extraNotifRows = remember(topHomeNotifs, favoritePkgs, allApps) {
-                            if (topHomeNotifs.isEmpty() || allApps.isEmpty()) {
-                                emptyList()
-                            } else {
-                                val byPkg = allApps.associateBy { it.packageName }
-                                topHomeNotifs.mapNotNull { preview ->
-                                    if (preview.packageName in favoritePkgs) {
-                                        null
-                                    } else {
-                                        byPkg[preview.packageName]?.let { app -> app to preview }
-                                    }
-                                }
-                            }
-                        }
+                        // Only pinned apps display notification previews on Home (zero non-pinned clutter).
+                        val extraNotifRows: List<Pair<InstalledApp, AppNotificationPreview>> = emptyList()
 
                         if (extraNotifRows.isNotEmpty() && !isLayoutEditing) {
                             Column(

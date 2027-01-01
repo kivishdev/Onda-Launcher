@@ -47,10 +47,12 @@ class OndaMediaListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        serviceInstance = this
         scanActiveNotifications()
     }
 
     override fun onListenerDisconnected() {
+        serviceInstance = null
         scanJob?.cancel()
         flushInFlight.set(false)
         clearCallState()
@@ -59,6 +61,7 @@ class OndaMediaListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        serviceInstance = null
         scanJob?.cancel()
         flushInFlight.set(false)
         serviceScope.cancel()
@@ -79,6 +82,9 @@ class OndaMediaListenerService : NotificationListenerService() {
             }
             return
         }
+        // On Home screen (idle), immediately ignore notifications from non-pinned apps.
+        val pkg = sbn.packageName ?: return
+        if (watchingHome && watchedPackages.isNotEmpty() && pkg !in watchedPackages) return
         // Lightweight Binder-thread trigger: coalesce burst spam into a single 150ms refresh.
         scheduleDebouncedScan()
     }
@@ -121,15 +127,22 @@ class OndaMediaListenerService : NotificationListenerService() {
         val callMatch = current.firstNotNullOfOrNull { extractCallState(it) }
         val selfPkg = packageName
 
+        // On Home screen (idle), only process notifications for pinned/watched apps (zero wasted CPU/RAM).
+        val filterToWatched = watchingHome && watchedPackages.isNotEmpty()
+        val watchedSnapshot = if (filterToWatched) watchedPackages else emptySet()
+
         // Group non-summary, non-ongoing notifications by packageName.
         val grouped = HashMap<String, MutableList<AppNotificationPreview>>()
+        val freshKeys = HashMap<String, MutableSet<String>>()
         for (sbn in current) {
             val pkg = sbn.packageName ?: continue
             if (pkg == selfPkg) continue
+            if (filterToWatched && pkg !in watchedSnapshot) continue
             val notification = sbn.notification ?: continue
             if (shouldIgnoreForPreview(sbn, notification)) continue
             val preview = parseSinglePreview(sbn, notification) ?: continue
             grouped.getOrPut(pkg) { ArrayList() }.add(preview)
+            freshKeys.getOrPut(pkg) { ConcurrentHashMap.newKeySet() }.add(sbn.key)
         }
 
         // For each app: sort by postTime descending (latest first), keep ONLY top 1 + total count.
@@ -152,6 +165,7 @@ class OndaMediaListenerService : NotificationListenerService() {
         latestMap.clear()
         for ((pkg, preview) in kept) {
             latestMap[pkg] = preview
+            freshKeys[pkg]?.let { activeKeysByPackage[pkg] = it }
         }
         topHomeCutoffMs = computeTopTwoCutoff(kept)
 
@@ -418,6 +432,9 @@ class OndaMediaListenerService : NotificationListenerService() {
         val appNotifications: StateFlow<Map<String, AppNotificationPreview>> = _appNotifications.asStateFlow()
 
         @Volatile
+        private var serviceInstance: OndaMediaListenerService? = null
+
+        @Volatile
         private var activeCallKey: String? = null
 
         @Volatile
@@ -429,6 +446,16 @@ class OndaMediaListenerService : NotificationListenerService() {
         fun updateViewportWatch(isOnHome: Boolean, packages: Set<String>) {
             watchingHome = isOnHome
             watchedPackages = packages
+        }
+
+        fun clearPackageNotifications(packageName: String) {
+            val keys = activeKeysByPackage.remove(packageName)?.toList().orEmpty()
+            latestMap.remove(packageName)
+            _appNotifications.value = HashMap(latestMap)
+            val svc = serviceInstance ?: return
+            for (key in keys) {
+                runCatching { svc.cancelNotification(key) }
+            }
         }
 
         fun getPreview(packageName: String): AppNotificationPreview? = latestMap[packageName]
