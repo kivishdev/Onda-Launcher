@@ -1,0 +1,82 @@
+name: Build & Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Configure signing keystore
+        id: keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "${{ runner.temp }}/release.jks"
+            echo "KEYSTORE_PATH=${{ runner.temp }}/release.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Using repository signing secrets."
+          else
+            keytool -genkeypair -v \
+              -keystore "${{ runner.temp }}/release.jks" \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass onda123456 \
+              -keypass onda123456 \
+              -dname "CN=Onda Launcher, OU=OpenSource, O=kivishdev, L=Unknown, ST=Unknown, C=IN"
+            echo "KEYSTORE_PATH=${{ runner.temp }}/release.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=onda123456" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=onda123456" >> "$GITHUB_ENV"
+            echo "Generated temporary signing keystore (add KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD secrets for persistent signing)."
+          fi
+
+      - name: Build release APK
+        run: ./gradlew assembleRelease
+
+      - name: Rename APK for release
+        id: apk
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          APK_DEST="app/build/outputs/apk/release/Onda-Launcher-${TAG}.apk"
+          cp "$APK_SRC" "$APK_DEST"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_path=${APK_DEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.apk.outputs.tag }}
+          name: Onda Launcher ${{ steps.apk.outputs.tag }}
+          generate_release_notes: true
+          files: ${{ steps.apk.outputs.apk_path }}
