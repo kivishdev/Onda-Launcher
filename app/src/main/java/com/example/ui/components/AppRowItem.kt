@@ -362,6 +362,12 @@ fun AppRowItem(
                                 if (ok) {
                                     replyText = ""
                                     showReplyInput = false
+                                } else {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "Couldn't send",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
                                 }
                             }
                         }
