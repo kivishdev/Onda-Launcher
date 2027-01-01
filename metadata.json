@@ -1,0 +1,6 @@
+{
+  "name": "Onda Launcher",
+  "description": "Minimalist Niagara-inspired Android launcher powered by a compiled Rust JNI engine with spring physics, gesture handling, fuzzy app indexing, and smooth alphabet wave layout math.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

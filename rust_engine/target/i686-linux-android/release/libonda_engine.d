@@ -1,0 +1,1 @@
+/app/applet/rust_engine/target/i686-linux-android/release/libonda_engine.so: /app/applet/rust_engine/src/engine.rs /app/applet/rust_engine/src/index.rs /app/applet/rust_engine/src/jni_sys.rs /app/applet/rust_engine/src/layout.rs /app/applet/rust_engine/src/lib.rs /app/applet/rust_engine/src/physics.rs
