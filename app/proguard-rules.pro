@@ -40,7 +40,7 @@
 }
 
 # ---------------------------------------------------------------------------
-# 4. DataStore, Coil, ML Kit & Startup InitProviders (run BEFORE MainActivity!)
+# 4. DataStore, Coil & Startup InitProviders (run BEFORE MainActivity!)
 # ---------------------------------------------------------------------------
 -keep class androidx.datastore.** { *; }
 -keep class androidx.startup.** { *; }
@@ -50,13 +50,6 @@
 -keep class androidx.emoji2.** { *; }
 -keep class androidx.lifecycle.** { *; }
 -keep class androidx.profileinstaller.** { *; }
--keep class com.google.mlkit.** { *; }
--keep class com.google.firebase.** { *; }
--keep class * implements com.google.firebase.components.ComponentRegistrar {
-    public <init>();
-}
--keep class com.google.android.gms.** { *; }
--keep class com.google.android.datatransport.** { *; }
 -keep class coil.** { *; }
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**

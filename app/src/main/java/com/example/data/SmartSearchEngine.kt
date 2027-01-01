@@ -1,20 +1,11 @@
 package com.example.data
 
-import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.nl.entityextraction.DateTimeEntity
-import com.google.mlkit.nl.entityextraction.Entity
-import com.google.mlkit.nl.entityextraction.EntityExtraction
-import com.google.mlkit.nl.entityextraction.EntityExtractionParams
-import com.google.mlkit.nl.entityextraction.EntityExtractor
-import com.google.mlkit.nl.entityextraction.EntityExtractorOptions
-import kotlinx.coroutines.suspendCancellableCoroutine
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-import kotlin.coroutines.resume
 import kotlin.math.pow
 import kotlin.math.sqrt
 
@@ -35,55 +26,17 @@ sealed class SmartSearchResult {
 }
 
 /**
- * Low-RAM-friendly on-device smart answer engine powered by:
- * 1. Lazy Google ML Kit Entity Extraction (`Entity.TYPE_DATE_TIME`) — initialized ONLY when Search opens
- *    and released automatically under memory pressure on 2 GB RAM devices.
- * 2. Safe recursive-descent math parser with length/depth limits (zero eval, zero ReDoS).
+ * Zero-bloat, on-device smart answer engine powered by:
+ * 1. Safe recursive-descent math parser with length/depth limits (zero eval, zero ReDoS).
+ * 2. Instant zero-RAM English & Hinglish date cue parser (no ML Kit native libs).
  */
 class SmartSearchEngine(private val isLowRamDevice: Boolean = false) : AutoCloseable {
 
-    private var extractor: EntityExtractor? = null
+    /** No-op: ML Kit removed for ultra-lightweight APK and lower RAM footprint. */
+    fun warmupModel() {}
 
-    @Volatile
-    private var modelReady: Boolean = false
-
-    @Volatile
-    private var downloadStarted: Boolean = false
-
-    @Synchronized
-    private fun getOrCreateExtractor(): EntityExtractor? {
-        if (extractor != null) return extractor
-        return runCatching {
-            EntityExtraction.getClient(
-                EntityExtractorOptions.Builder(EntityExtractorOptions.ENGLISH).build()
-            )
-        }.getOrNull()?.also { extractor = it }
-    }
-
-    /** Call lazily when Search opens (never during cold boot on 2 GB RAM phones). */
-    fun warmupModel() {
-        if (downloadStarted || modelReady) return
-        val client = getOrCreateExtractor() ?: return
-        downloadStarted = true
-        runCatching {
-            val conditions = DownloadConditions.Builder().build()
-            client.downloadModelIfNeeded(conditions)
-                .addOnSuccessListener { modelReady = true }
-                .addOnFailureListener { downloadStarted = false }
-        }.onFailure {
-            downloadStarted = false
-        }
-    }
-
-    /** Frees native ML Kit text-classifier RAM immediately when OS signals low memory. */
-    @Synchronized
-    fun releaseIfIdle() {
-        val current = extractor ?: return
-        extractor = null
-        modelReady = false
-        downloadStarted = false
-        runCatching { current.close() }
-    }
+    /** No-op: ML Kit removed for ultra-lightweight APK and lower RAM footprint. */
+    fun releaseIfIdle() {}
 
     suspend fun evaluate(rawQuery: String): SmartSearchResult? {
         val query = rawQuery.trim().take(MAX_QUERY_LENGTH)
@@ -92,68 +45,12 @@ class SmartSearchEngine(private val isLowRamDevice: Boolean = false) : AutoClose
         // 1. Instant local calculation (zero allocations, sub-millisecond).
         evaluateCalculation(query)?.let { return it }
 
-        // 2. Skip NLP annotation on single characters to save CPU on low-end phones.
+        // 2. Skip date parsing on single characters to save CPU on low-end phones.
         val nowMs = System.currentTimeMillis()
         if (query.length < 3) return null
 
-        // 3. Lazy ML Kit Entity Extraction for DATE_TIME entities on-device.
-        if (!modelReady && !downloadStarted && !isLowRamDevice) {
-            warmupModel()
-        }
-        if (modelReady) {
-            extractDateWithMlKit(query, nowMs)?.let { return it }
-        }
-
-        // 4. Instant zero-RAM fallback for common English & Hinglish date cues.
+        // 3. Instant zero-RAM parser for common English & Hinglish date cues.
         return fallbackDateQuery(query, nowMs)
-    }
-
-    private suspend fun extractDateWithMlKit(
-        query: String,
-        referenceTimeMs: Long,
-    ): SmartSearchResult.DateAnswer? {
-        val client = getOrCreateExtractor() ?: return null
-        return suspendCancellableCoroutine { cont ->
-            val params = runCatching {
-                EntityExtractionParams.Builder(query)
-                    .setEntityTypesFilter(setOf(Entity.TYPE_DATE_TIME))
-                    .setReferenceTime(referenceTimeMs)
-                    .setPreferredLocale(Locale.getDefault())
-                    .build()
-            }.getOrNull()
-            if (params == null) {
-                if (cont.isActive) cont.resume(null)
-                return@suspendCancellableCoroutine
-            }
-
-            runCatching {
-                client.annotate(params)
-                    .addOnSuccessListener { annotations ->
-                        var answer: SmartSearchResult.DateAnswer? = null
-                        for (annotation in annotations) {
-                            val dtEntity = annotation.entities
-                                .filterIsInstance<DateTimeEntity>()
-                                .firstOrNull() ?: continue
-                            val ts = dtEntity.timestampMillis
-                            if (ts > 0L) {
-                                answer = buildDateAnswer(
-                                    epochMillis = ts,
-                                    matchedText = annotation.annotatedText,
-                                    viaMlKit = true,
-                                    includeTime = dtEntity.dateTimeGranularity >= DateTimeEntity.GRANULARITY_HOUR,
-                                )
-                                break
-                            }
-                        }
-                        if (cont.isActive) cont.resume(answer)
-                    }
-                    .addOnFailureListener {
-                        if (cont.isActive) cont.resume(null)
-                    }
-            }.onFailure {
-                if (cont.isActive) cont.resume(null)
-            }
-        }
     }
 
     private fun fallbackDateQuery(query: String, nowMs: Long): SmartSearchResult.DateAnswer? {
