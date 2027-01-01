@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -72,18 +74,21 @@ import com.example.model.InstalledApp
  * Minimal frosted Material 3 Search overlay:
  * - Translucent half-blur scrim revealing the softly blurred launcher behind it
  * - Borderless tonal pill SearchBar
- * - Subtle Jetpack Compose LinearProgressIndicator while ML Kit parses dates
- * - Clean Calculator & Calendar instant rows without app-list clutter
+ * - Clean Calculator & Calendar instant rows
+ * - Rust-ranked matching apps list right beneath the search bar
  */
 @Composable
 fun SearchOverlay(
     visible: Boolean,
     query: String,
+    searchResults: List<InstalledApp>,
+    showAppIcons: Boolean,
     smartResult: SmartSearchResult?,
     isSmartSearching: Boolean,
     calculatorApp: InstalledApp?,
     calendarApp: InstalledApp?,
     onQueryChanged: (String) -> Unit,
+    onLaunchApp: (InstalledApp) -> Unit,
     onOpenCalculator: () -> Unit,
     onOpenCalendarAtDate: (Long) -> Unit,
     onDismiss: () -> Unit,
@@ -211,7 +216,7 @@ fun SearchOverlay(
                                         when (smartResult) {
                                             is SmartSearchResult.Calculation -> onOpenCalculator()
                                             is SmartSearchResult.DateAnswer -> onOpenCalendarAtDate(smartResult.epochMillis)
-                                            null -> Unit
+                                            null -> searchResults.firstOrNull()?.let(onLaunchApp)
                                         }
                                     }
                                 ),
@@ -299,6 +304,43 @@ fun SearchOverlay(
                             )
                         }
                         null -> Spacer(modifier = Modifier.height(0.dp))
+                    }
+                }
+
+                if (query.isNotBlank() && searchResults.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(
+                                MaterialTheme.colorScheme.surfaceVariant.copy(
+                                    alpha = if (supportsNativeBlur) 0.82f else 0.92f,
+                                )
+                            )
+                            .testTag("search_app_results"),
+                    ) {
+                        items(items = searchResults, key = { it.id }) { app ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onLaunchApp(app) }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                            ) {
+                                if (showAppIcons && app.icon != null) {
+                                    AppBadgeIcon(app = app, sizeDp = 32)
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                }
+                                Text(
+                                    text = app.label,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
                 }
             }
