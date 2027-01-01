@@ -104,11 +104,6 @@ fun AllAppsWaveContent(
                 top = calmTopPaddingDp,
             )
             .clipToBounds()
-            .graphicsLayer {
-                val p = pullHomeOffsetPx.value
-                translationY = p * 0.65f
-                alpha = (1f - (p / (pullHomeTriggerPx * 2.4f))).coerceIn(0.45f, 1f)
-            }
             .testTag("all_apps_wave_viewport")
             .pointerInput(apps.size) {
                 val slop = viewConfiguration.touchSlop
@@ -136,15 +131,7 @@ fun AllAppsWaveContent(
                                     (totalDown >= quickFlickDistPx && elapsedMs < 260L)
                                 engine.onTouchCancel()
                                 if (shouldReturnHome) {
-                                    scope.launch { pullHomeOffsetPx.snapTo(0f) }
                                     currentOnBackHome()
-                                } else {
-                                    scope.launch {
-                                        pullHomeOffsetPx.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                                        )
-                                    }
                                 }
                             } else if (isDragging) {
                                 change.consume()

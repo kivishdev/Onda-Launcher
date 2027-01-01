@@ -78,6 +78,7 @@ fun AlphabetWaveRail(
     val density = LocalDensity.current
     val railCd = stringResource(R.string.cd_alphabet_rail)
     var lastHapticBucket by remember { mutableIntStateOf(-1) }
+    var selectedBucket by remember { mutableIntStateOf(-1) }
     var railTopInRoot by remember { mutableIntStateOf(0) }
 
     // Keep ONLY alphabet buckets that actually contain at least one visible installed app.
@@ -107,8 +108,12 @@ fun AlphabetWaveRail(
     val inv2Sigma2 = 1f / (2f * sigmaPx * sigmaPx)
     val cutoffSq = (sigmaPx * 3.5f) * (sigmaPx * 3.5f)
 
-    // Guarantee preview bubble always shows an existing letter.
-    val displayBucket = if (activeBucket in visibleBuckets) activeBucket else visibleBuckets.first()
+    // Guarantee preview bubble always shows the exact tapped/scrubbed letter (never flickers to a neighbor).
+    val displayBucket = when {
+        selectedBucket in visibleBuckets -> selectedBucket
+        activeBucket in visibleBuckets -> activeBucket
+        else -> visibleBuckets.first()
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -163,6 +168,7 @@ fun AlphabetWaveRail(
                         val t0 = SystemClock.uptimeMillis()
                         engine.onTouchDown(down.position.x, downRootY, OndaNativeBridge.ZONE_ALPHABET_RAIL, t0)
                         val initialBucket = bucketForLocalY(clampedLocalY)
+                        selectedBucket = initialBucket
                         engine.jumpToBucket(initialBucket)
                         lastHapticBucket = initialBucket
                         if (currentEnableHaptics) {
@@ -180,6 +186,7 @@ fun AlphabetWaveRail(
                                 val finalBucket = bucketForLocalY(
                                     (lastY - railTopInRoot).coerceIn(minLocalY, maxLocalY),
                                 )
+                                selectedBucket = finalBucket
                                 engine.onTouchUp(lastX, lastY, SystemClock.uptimeMillis())
                                 engine.jumpToBucket(finalBucket)
                                 lastHapticBucket = -1
@@ -193,6 +200,7 @@ fun AlphabetWaveRail(
                             lastY = moveLocalY + railTopInRoot
                             engine.onTouchMove(lastX, lastY, SystemClock.uptimeMillis())
                             val targetBucket = bucketForLocalY(moveLocalY)
+                            selectedBucket = targetBucket
                             engine.jumpToBucket(targetBucket)
                             if (targetBucket != lastHapticBucket) {
                                 lastHapticBucket = targetBucket
