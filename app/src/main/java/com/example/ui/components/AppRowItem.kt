@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -229,8 +230,8 @@ fun AppRowItem(
                 if (previewLine != null) {
                     Spacer(modifier = Modifier.height(1.dp))
                     Text(
-                        text = if (notification.count > 1) {
-                            "$previewLine  +${notification.count - 1} more"
+                        text = if ((notification?.count ?: 0) > 1) {
+                            "$previewLine  +${(notification?.count ?: 1) - 1} more"
                         } else {
                             previewLine
                         },
