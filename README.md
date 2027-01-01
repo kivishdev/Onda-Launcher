@@ -12,8 +12,8 @@ Most minimalist launchers still drop frames when scrolling large app lists, quie
 
 ### Download
 
-- **Latest Release:** [**Onda Launcher v1.0.0**](https://github.com/kivishdev/Onda-Launcher/releases/tag/v1.0.0)
-- **APK:** [`Onda-Launcher-v1.0.0.apk`](https://github.com/kivishdev/Onda-Launcher/releases/download/v1.0.0/Onda-Launcher-v1.0.0.apk) (~19.8 MB universal APK — includes `arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86`, R8 minified & obfuscated, signed with persistent release keystore)
+- **Latest Release:** [**Onda Launcher v1.0.6**](https://github.com/kivishdev/Onda-Launcher/releases/tag/v1.0.6)
+- **APK:** [`Onda-Launcher-v1.0.6.apk`](https://github.com/kivishdev/Onda-Launcher/releases/download/v1.0.6/Onda-Launcher-v1.0.6.apk) (universal APK — includes `arm64-v8a`, `armeabi-v7a`, `x86_64`, and `x86`, R8 minified & obfuscated, signed with persistent release keystore)
 
 ---
 
