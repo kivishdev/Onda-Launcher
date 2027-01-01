@@ -91,14 +91,17 @@ fun AllAppsWaveContent(
         engine.computeAppLayouts(apps.size, OndaNativeBridge.MODE_ALL_APPS)
     }
 
-    // Simple, uncluttered app list viewport — no top "All Apps" header bar.
+    val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+    val calmTopPaddingDp = (screenHeightDp * 0.35f).coerceAtLeast(180f).dp
+
+    // Simple, uncluttered app list viewport anchored in the lower half for calm one-handed browsing.
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .padding(
                 start = if (railOnLeft) 56.dp else 20.dp,
                 end = if (railOnLeft) 20.dp else 56.dp,
-                top = 28.dp,
+                top = calmTopPaddingDp,
             )
             .clipToBounds()
             .graphicsLayer {
