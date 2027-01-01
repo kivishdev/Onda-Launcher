@@ -73,6 +73,25 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "apk_path=${APK_DEST}" >> "$GITHUB_OUTPUT"
 
+      - name: Smoke test release APK on Android Emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          script: |
+            adb logcat -c
+            adb install -r "${{ steps.apk.outputs.apk_path }}"
+            adb shell am start -n com.aistudio.ondalauncher.vqxtrw/com.example.MainActivity
+            sleep 8
+            CRASH_LOG="$(adb logcat -d -b crash | grep -A 30 "com.aistudio.ondalauncher.vqxtrw" || true)"
+            if [ -n "$CRASH_LOG" ]; then
+              echo "=== RELEASE APK CRASH DETECTED ==="
+              echo "$CRASH_LOG"
+              exit 1
+            fi
+            echo "Smoke test passed: MainActivity launched with no crash."
+
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
