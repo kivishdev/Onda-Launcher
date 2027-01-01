@@ -112,5 +112,6 @@ data class AppNotificationPreview(
     val text: String,
     val count: Int,
     val latestWhenMs: Long,
+    val canReply: Boolean = false,
 )
 

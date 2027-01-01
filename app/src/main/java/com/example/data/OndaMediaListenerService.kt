@@ -132,7 +132,7 @@ class OndaMediaListenerService : NotificationListenerService() {
         val watchedSnapshot = if (filterToWatched) watchedPackages else emptySet()
 
         // Group non-summary, non-ongoing notifications by packageName.
-        val grouped = HashMap<String, MutableList<AppNotificationPreview>>()
+        val grouped = HashMap<String, MutableList<Pair<AppNotificationPreview, Notification.Action?>>>()
         val freshKeys = HashMap<String, MutableSet<String>>()
         for (sbn in current) {
             val pkg = sbn.packageName ?: continue
@@ -141,16 +141,22 @@ class OndaMediaListenerService : NotificationListenerService() {
             val notification = sbn.notification ?: continue
             if (shouldIgnoreForPreview(sbn, notification)) continue
             val preview = parseSinglePreview(sbn, notification) ?: continue
-            grouped.getOrPut(pkg) { ArrayList() }.add(preview)
+            val replyAction = findReplyAction(notification)
+            val withReply = preview.copy(canReply = replyAction != null)
+            grouped.getOrPut(pkg) { ArrayList() }.add(withReply to replyAction)
             freshKeys.getOrPut(pkg) { ConcurrentHashMap.newKeySet() }.add(sbn.key)
         }
 
         // For each app: sort by postTime descending (latest first), keep ONLY top 1 + total count.
         val freshLatest = HashMap<String, AppNotificationPreview>(grouped.size)
+        val freshReplies = HashMap<String, Notification.Action>()
         for ((pkg, list) in grouped) {
-            list.sortByDescending { it.latestWhenMs }
-            val top = list.first()
+            list.sortByDescending { it.first.latestWhenMs }
+            val (top, topReply) = list.first()
             freshLatest[pkg] = top.copy(count = list.size)
+            if (topReply != null) {
+                freshReplies[pkg] = topReply
+            }
         }
 
         val kept = if (freshLatest.size <= MAX_TRACKED_PACKAGES) {
@@ -163,9 +169,11 @@ class OndaMediaListenerService : NotificationListenerService() {
         }
         activeKeysByPackage.clear()
         latestMap.clear()
+        replyActionsByPackage.clear()
         for ((pkg, preview) in kept) {
             latestMap[pkg] = preview
             freshKeys[pkg]?.let { activeKeysByPackage[pkg] = it }
+            freshReplies[pkg]?.let { replyActionsByPackage[pkg] = it }
         }
         topHomeCutoffMs = computeTopTwoCutoff(kept)
 
@@ -195,6 +203,14 @@ class OndaMediaListenerService : NotificationListenerService() {
             Notification.CATEGORY_SYSTEM,
             -> true
             else -> false
+        }
+    }
+
+    private fun findReplyAction(notification: Notification): Notification.Action? {
+        val actions = notification.actions ?: return null
+        return actions.firstOrNull { action ->
+            val inputs = action.remoteInputs
+            !inputs.isNullOrEmpty() && action.actionIntent != null
         }
     }
 
@@ -412,6 +428,7 @@ class OndaMediaListenerService : NotificationListenerService() {
         /** Thread-safe per-package latest store; never persisted or logged. */
         private val latestMap = ConcurrentHashMap<String, AppNotificationPreview>()
         private val activeKeysByPackage = ConcurrentHashMap<String, MutableSet<String>>()
+        private val replyActionsByPackage = ConcurrentHashMap<String, Notification.Action>()
 
         @Volatile
         private var flushPending = false
@@ -450,12 +467,31 @@ class OndaMediaListenerService : NotificationListenerService() {
 
         fun clearPackageNotifications(packageName: String) {
             val keys = activeKeysByPackage.remove(packageName)?.toList().orEmpty()
+            replyActionsByPackage.remove(packageName)
             latestMap.remove(packageName)
             _appNotifications.value = HashMap(latestMap)
             val svc = serviceInstance ?: return
             for (key in keys) {
                 runCatching { svc.cancelNotification(key) }
             }
+        }
+
+        fun sendReply(context: Context, packageName: String, replyText: String): Boolean {
+            val trimmed = replyText.trim()
+            if (trimmed.isEmpty()) return false
+            val action = replyActionsByPackage[packageName] ?: return false
+            val remoteInputs = action.remoteInputs ?: return false
+            val pi = action.actionIntent ?: return false
+            val bundle = android.os.Bundle()
+            for (ri in remoteInputs) {
+                bundle.putCharSequence(ri.resultKey, trimmed)
+            }
+            val fillIn = Intent()
+            android.app.RemoteInput.addResultsToIntent(remoteInputs, fillIn, bundle)
+            return runCatching {
+                pi.send(context, 0, fillIn)
+                true
+            }.getOrDefault(false)
         }
 
         fun getPreview(packageName: String): AppNotificationPreview? = latestMap[packageName]
