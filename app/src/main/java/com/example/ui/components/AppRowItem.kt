@@ -73,7 +73,7 @@ fun AppRowItem(
                 onClick = { onLaunch(centerY) },
                 onLongClick = onLongPress,
             )
-            .padding(horizontal = 10.dp, vertical = 7.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
             .testTag("app_row_${app.packageName}"),
     ) {
         if (sectionBadge != null) {
@@ -91,12 +91,12 @@ fun AppRowItem(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(8.dp))
         }
 
         if (showIcon) {
             AppBadgeIcon(app = app, sizeDp = if (emphasize) 36 else 32)
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(16.dp))
         } else {
             // Subtle dot anchor keeps minimalist text-only rhythm razor-sharp.
             Box(

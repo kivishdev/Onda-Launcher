@@ -99,8 +99,8 @@ fun AllAppsWaveContent(
         modifier = modifier
             .fillMaxSize()
             .padding(
-                start = if (railOnLeft) 56.dp else 20.dp,
-                end = if (railOnLeft) 20.dp else 56.dp,
+                start = if (railOnLeft) 64.dp else 28.dp,
+                end = if (railOnLeft) 28.dp else 64.dp,
                 top = calmTopPaddingDp,
             )
             .clipToBounds()
