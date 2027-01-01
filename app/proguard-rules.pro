@@ -44,12 +44,18 @@
 # ---------------------------------------------------------------------------
 -keep class androidx.datastore.** { *; }
 -keep class androidx.startup.** { *; }
+-keep class androidx.work.** { *; }
+-keep class androidx.room.** { *; }
+-keep class androidx.sqlite.** { *; }
+-keep class androidx.emoji2.** { *; }
+-keep class androidx.lifecycle.** { *; }
+-keep class androidx.profileinstaller.** { *; }
 -keep class com.google.mlkit.** { *; }
--keep class com.google.firebase.components.** { *; }
+-keep class com.google.firebase.** { *; }
 -keep class * implements com.google.firebase.components.ComponentRegistrar {
     public <init>();
 }
--keep class com.google.android.gms.common.** { *; }
+-keep class com.google.android.gms.** { *; }
 -keep class com.google.android.datatransport.** { *; }
 -keep class coil.** { *; }
 -dontwarn com.google.errorprone.annotations.**
