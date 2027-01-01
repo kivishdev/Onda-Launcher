@@ -90,8 +90,9 @@ class AppRepository(private val context: Context) {
             val activityInfo = info.activityInfo ?: continue
             val pkg = activityInfo.packageName ?: continue
             val actName = activityInfo.name ?: continue
-            // Skip self and disabled activities (common edge case after OEM/OS updates).
-            if (pkg == selfPackage || !activityInfo.enabled) continue
+            // Skip self only; queryIntentActivities(flags=0) already excludes genuinely disabled components,
+            // while apps using <activity-alias> icon switching (e.g. Echo Music, Pixelboard) may report enabled=false.
+            if (pkg == selfPackage) continue
             val key = "$pkg/$actName"
             if (!activeKeys.add(key)) continue
 
