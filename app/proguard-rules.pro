@@ -37,11 +37,17 @@
 }
 
 # ---------------------------------------------------------------------------
-# 4. Coil & ML Kit (consumer rules are bundled, keep minimal safe guards)
+# 4. DataStore, Coil & ML Kit (prevent R8 from breaking native/reflection hooks)
 # ---------------------------------------------------------------------------
--keep class com.google.mlkit.nl.entityextraction.** { *; }
+-keep class androidx.datastore.** { *; }
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.common.** { *; }
+-keep class com.google.android.datatransport.** { *; }
+-keep class coil.** { *; }
 -dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.annotation.**
+-dontwarn okhttp3.**
+-dontwarn okio.**
 
 # ---------------------------------------------------------------------------
 # 5. Clean Release Stack Traces (without leaking local source paths)
