@@ -471,28 +471,33 @@ class OndaMediaListenerService : NotificationListenerService() {
             latestMap.remove(packageName)
             _appNotifications.value = HashMap(latestMap)
             val svc = serviceInstance ?: return
-            for (key in keys) {
-                runCatching { svc.cancelNotification(key) }
+            if (keys.isNotEmpty()) {
+                svc.serviceScope.launch(Dispatchers.IO) {
+                    for (key in keys) {
+                        runCatching { svc.cancelNotification(key) }
+                    }
+                }
             }
         }
 
-        fun sendReply(context: Context, packageName: String, replyText: String): Boolean {
-            val trimmed = replyText.trim()
-            if (trimmed.isEmpty()) return false
-            val action = replyActionsByPackage[packageName] ?: return false
-            val remoteInputs = action.remoteInputs ?: return false
-            val pi = action.actionIntent ?: return false
-            val bundle = android.os.Bundle()
-            for (ri in remoteInputs) {
-                bundle.putCharSequence(ri.resultKey, trimmed)
+        suspend fun sendReply(context: Context, packageName: String, replyText: String): Boolean =
+            withContext(Dispatchers.IO) {
+                val trimmed = replyText.trim()
+                if (trimmed.isEmpty()) return@withContext false
+                val action = replyActionsByPackage[packageName] ?: return@withContext false
+                val remoteInputs = action.remoteInputs ?: return@withContext false
+                val pi = action.actionIntent ?: return@withContext false
+                val bundle = android.os.Bundle()
+                for (ri in remoteInputs) {
+                    bundle.putCharSequence(ri.resultKey, trimmed)
+                }
+                val fillIn = Intent()
+                android.app.RemoteInput.addResultsToIntent(remoteInputs, fillIn, bundle)
+                runCatching {
+                    pi.send(context, 0, fillIn)
+                    true
+                }.getOrDefault(false)
             }
-            val fillIn = Intent()
-            android.app.RemoteInput.addResultsToIntent(remoteInputs, fillIn, bundle)
-            return runCatching {
-                pi.send(context, 0, fillIn)
-                true
-            }.getOrDefault(false)
-        }
 
         fun getPreview(packageName: String): AppNotificationPreview? = latestMap[packageName]
 

@@ -104,6 +104,7 @@ fun AppRowItem(
     }
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     var showReplyInput by remember(notification?.packageName, notification?.latestWhenMs) {
         androidx.compose.runtime.mutableStateOf(false)
     }
@@ -350,14 +351,18 @@ fun AppRowItem(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
-                            val ok = com.example.data.OndaMediaListenerService.sendReply(
-                                context = context,
-                                packageName = app.packageName,
-                                replyText = replyText,
-                            )
-                            if (ok) {
-                                replyText = ""
-                                showReplyInput = false
+                            val toSend = replyText
+                            if (toSend.isBlank()) return@clickable
+                            scope.launch {
+                                val ok = com.example.data.OndaMediaListenerService.sendReply(
+                                    context = context,
+                                    packageName = app.packageName,
+                                    replyText = toSend,
+                                )
+                                if (ok) {
+                                    replyText = ""
+                                    showReplyInput = false
+                                }
                             }
                         }
                         .padding(horizontal = 10.dp, vertical = 4.dp),
