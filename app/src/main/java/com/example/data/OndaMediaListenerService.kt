@@ -166,9 +166,22 @@ class OndaMediaListenerService : NotificationListenerService() {
     }
 
     private fun isCallNotification(notification: Notification): Boolean {
+        // Real incoming/active calls are ongoing; missed call notifications are dismissible.
+        val isOngoing = (notification.flags and Notification.FLAG_ONGOING_EVENT) != 0
+        if (!isOngoing) return false
+
+        val extras = notification.extras
+        val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.lowercase().orEmpty()
+        val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.lowercase().orEmpty()
+        if (title.contains("missed call") || text.contains("missed call") ||
+            title.contains("declined") || text.contains("declined")
+        ) {
+            return false
+        }
+
         if (notification.category == Notification.CATEGORY_CALL) return true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val template = notification.extras?.getString(Notification.EXTRA_TEMPLATE)
+            val template = extras?.getString(Notification.EXTRA_TEMPLATE)
             if (template != null && template.contains("CallStyle")) return true
         }
         return false
