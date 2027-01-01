@@ -28,9 +28,6 @@ build_target() {
 }
 
 build_target "aarch64-linux-android" "arm64-v8a" "aarch64-linux-android${API_LEVEL}-clang"
-build_target "armv7-linux-androideabi" "armeabi-v7a" "armv7a-linux-androideabi${API_LEVEL}-clang"
-build_target "x86_64-linux-android" "x86_64" "x86_64-linux-android${API_LEVEL}-clang"
-build_target "i686-linux-android" "x86" "i686-linux-android${API_LEVEL}-clang"
 
-echo "==> Compiled .so libraries:"
-ls -lh "$OUT_DIR"/*/libonda_engine.so
+echo "==> Compiled .so library:"
+ls -lh "$OUT_DIR"/arm64-v8a/libonda_engine.so

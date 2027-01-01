@@ -19,6 +19,10 @@ android {
     versionCode = 9
     versionName = "1.0.9"
 
+    ndk {
+      abiFilters += listOf("arm64-v8a")
+    }
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
