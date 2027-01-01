@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.app.Activity
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -82,6 +83,17 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
     val tick = viewModel.frameTick
     val view = LocalView.current
     val density = LocalDensity.current
+
+    // Default HOME launcher: pressing Back on Home must be a no-op (never finish/relaunch MainActivity).
+    BackHandler(enabled = state.surface == LauncherSurface.HOME) {
+        when {
+            state.selectedAppForMenu != null -> viewModel.closeAppMenu()
+            state.isSettingsOpen -> viewModel.closeSettings()
+            state.isSearchOpen -> viewModel.closeSearch()
+            state.isIslandExpanded -> viewModel.toggleIslandExpanded()
+            else -> Unit
+        }
+    }
 
     // Sync system bar icon contrast with Obsidian / OLED / Paper theme mode.
     val useLightBars = state.prefs.themeMode == OndaThemeMode.PAPER
