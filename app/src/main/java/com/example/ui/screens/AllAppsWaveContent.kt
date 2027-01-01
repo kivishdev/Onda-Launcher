@@ -212,9 +212,9 @@ fun AllAppsWaveContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(rowHeightDp)
-                            .offset { IntOffset(0, rowY.roundToInt()) }
                             .graphicsLayer {
                                 translationX = if (railOnLeft) -xWave else xWave
+                                translationY = rowY
                                 scaleX = scale
                                 scaleY = scale
                                 this.alpha = alpha
