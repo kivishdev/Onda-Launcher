@@ -40,10 +40,15 @@
 }
 
 # ---------------------------------------------------------------------------
-# 4. DataStore, Coil & ML Kit (prevent R8 from breaking native/reflection hooks)
+# 4. DataStore, Coil, ML Kit & Startup InitProviders (run BEFORE MainActivity!)
 # ---------------------------------------------------------------------------
 -keep class androidx.datastore.** { *; }
+-keep class androidx.startup.** { *; }
 -keep class com.google.mlkit.** { *; }
+-keep class com.google.firebase.components.** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar {
+    public <init>();
+}
 -keep class com.google.android.gms.common.** { *; }
 -keep class com.google.android.datatransport.** { *; }
 -keep class coil.** { *; }
