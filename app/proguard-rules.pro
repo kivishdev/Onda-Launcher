@@ -6,10 +6,7 @@
 # method names: Java_com_example_engine_OndaNativeBridge_<methodName>.
 # Renaming or stripping these would break every JNI call at runtime.
 # ---------------------------------------------------------------------------
--keep class com.example.engine.OndaNativeBridge {
-    public static <fields>;
-    public static native <methods>;
-}
+-keep class com.example.engine.OndaNativeBridge { *; }
 
 # Keep any native methods declared elsewhere as well.
 -keepclasseswithmembernames,includedescriptorclasses class * {
@@ -17,10 +14,17 @@
 }
 
 # ---------------------------------------------------------------------------
-# 2. Android Manifest Entry Points
+# 2. Android Manifest Entry Points & ViewModels (instantiated via reflection)
 # ---------------------------------------------------------------------------
 -keep public class com.example.MainActivity
 -keep public class com.example.data.OndaMediaListenerService
+-keep class * extends androidx.lifecycle.AndroidViewModel {
+    public <init>(android.app.Application);
+}
+-keep class * extends androidx.lifecycle.ViewModel {
+    public <init>();
+}
+-keep class com.example.model.** { *; }
 
 # ---------------------------------------------------------------------------
 # 3. Kotlin Metadata / Coroutines / DataStore
