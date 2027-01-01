@@ -132,7 +132,8 @@ fun AlphabetWaveRail(
         val count = visibleBuckets.size
         val slotHeightPx = (railHeightPx / count).coerceIn(minSlotPx, maxSlotPx)
         val groupHeightPx = slotHeightPx * count
-        val groupTopLocalPx = ((railHeightPx - groupHeightPx) * 0.5f).coerceAtLeast(0f)
+        val bottomMarginPx = with(density) { 16.dp.toPx() }
+        val groupTopLocalPx = (railHeightPx - groupHeightPx - bottomMarginPx).coerceAtLeast(0f)
         val waveLocalFocusY = waveFocusY - railTopInRoot
         val waveActive = waveProgress > 0.005f
 
