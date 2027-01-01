@@ -69,7 +69,6 @@ class OndaMediaListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null || sbn.packageName == packageName) return
-
         val notification = sbn.notification ?: return
         if (isCallNotification(notification)) {
             serviceScope.launch(Dispatchers.Default) {
@@ -80,31 +79,8 @@ class OndaMediaListenerService : NotificationListenerService() {
             }
             return
         }
-
-        // Skip ongoing foreground noise (downloads, music, screen recording) right away.
-        if (shouldIgnoreForPreview(sbn, notification)) return
-
-        val preview = parseSinglePreview(sbn, notification) ?: return
-        val pkg = preview.packageName
-        val keys = activeKeysByPackage.getOrPut(pkg) { ConcurrentHashMap.newKeySet() }
-        keys.add(sbn.key)
-        val count = keys.size.coerceAtLeast(1)
-
-        val prev = latestMap[pkg]
-        val updated = if (prev == null || preview.latestWhenMs >= prev.latestWhenMs) {
-            preview.copy(count = count)
-        } else {
-            prev.copy(count = count)
-        }
-        latestMap[pkg] = updated
-        if (latestMap.size > MAX_TRACKED_PACKAGES) {
-            pruneOldestPackages()
-        }
-
-        // Selective UI trigger: silently save off-screen/unpinned apps with ZERO UI work.
-        if (shouldTriggerUiFlush(pkg, updated.latestWhenMs)) {
-            scheduleCoalescedFlush()
-        }
+        // Lightweight Binder-thread trigger: coalesce burst spam into a single 150ms refresh.
+        scheduleDebouncedScan()
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
@@ -113,108 +89,79 @@ class OndaMediaListenerService : NotificationListenerService() {
             scanActiveNotifications()
             return
         }
-
-        val pkg = sbn.packageName ?: return
-        val keys = activeKeysByPackage[pkg] ?: return
-        val removed = keys.remove(sbn.key)
-        if (!removed) return
-
-        if (keys.isEmpty()) {
-            activeKeysByPackage.remove(pkg)
-            latestMap.remove(pkg)
-            if (shouldTriggerUiFlush(pkg, Long.MAX_VALUE)) {
-                scheduleCoalescedFlush()
-            }
-        } else {
-            val prev = latestMap[pkg]
-            if (prev != null) {
-                latestMap[pkg] = prev.copy(count = keys.size)
-            }
-            if (shouldTriggerUiFlush(pkg, prev?.latestWhenMs ?: 0L)) {
-                scheduleCoalescedFlush()
-            }
-        }
+        // Re-rank remaining active notifications on Dispatchers.Default so deleted messages never stay stuck.
+        scheduleDebouncedScan()
     }
 
-    private fun scheduleCoalescedFlush() {
-        // Coalesce bursts (e.g. 15 messages/sec) on Dispatchers.Default; publish strictly on Main.
-        if (flushInFlight.compareAndSet(false, true)) {
-            serviceScope.launch(Dispatchers.Default) {
-                try {
-                    delay(FLUSH_COALESCE_MS)
-                    val snapshot = HashMap<String, AppNotificationPreview>(latestMap)
-                    val cutoff = computeTopTwoCutoff(snapshot)
-                    topHomeCutoffMs = cutoff
-                    withContext(Dispatchers.Main) {
-                        _appNotifications.value = snapshot
-                    }
-                } finally {
-                    flushInFlight.set(false)
-                }
-            }
+    private fun scheduleDebouncedScan() {
+        scanJob?.cancel()
+        scanJob = serviceScope.launch(Dispatchers.Default) {
+            delay(FLUSH_COALESCE_MS)
+            performScanAndPublish()
         }
     }
 
     private fun scanActiveNotifications() {
         scanJob?.cancel()
-        scanJob = serviceScope.launch(Dispatchers.IO) {
-            val current = runCatching { activeNotifications }.getOrNull()
-            if (current.isNullOrEmpty()) {
-                withContext(Dispatchers.Main) {
-                    clearCallState()
-                    clearAppNotifications()
-                }
-                return@launch
-            }
+        scanJob = serviceScope.launch(Dispatchers.Default) {
+            performScanAndPublish()
+        }
+    }
 
-            val callMatch = current.firstNotNullOfOrNull { extractCallState(it) }
-            val freshKeys = HashMap<String, MutableSet<String>>()
-            val freshLatest = HashMap<String, AppNotificationPreview>()
-            val selfPkg = packageName
-
-            for (sbn in current) {
-                val pkg = sbn.packageName ?: continue
-                if (pkg == selfPkg) continue
-                val notification = sbn.notification ?: continue
-                if (shouldIgnoreForPreview(sbn, notification)) continue
-
-                val preview = parseSinglePreview(sbn, notification) ?: continue
-                val keys = freshKeys.getOrPut(pkg) { ConcurrentHashMap.newKeySet() }
-                keys.add(sbn.key)
-                val count = keys.size
-
-                val prev = freshLatest[pkg]
-                if (prev == null || preview.latestWhenMs >= prev.latestWhenMs) {
-                    freshLatest[pkg] = preview.copy(count = count)
-                } else {
-                    freshLatest[pkg] = prev.copy(count = count)
-                }
-            }
-
-            val kept = if (freshLatest.size <= MAX_TRACKED_PACKAGES) {
-                freshLatest
-            } else {
-                freshLatest.values
-                    .sortedByDescending { it.latestWhenMs }
-                    .take(MAX_TRACKED_PACKAGES)
-                    .associateBy { it.packageName }
-            }
-            activeKeysByPackage.clear()
-            latestMap.clear()
-            for ((pkg, preview) in kept) {
-                latestMap[pkg] = preview
-                freshKeys[pkg]?.let { activeKeysByPackage[pkg] = it }
-            }
-            topHomeCutoffMs = computeTopTwoCutoff(kept)
-
+    private suspend fun performScanAndPublish() {
+        val current = runCatching { activeNotifications }.getOrNull()
+        if (current.isNullOrEmpty()) {
             withContext(Dispatchers.Main) {
-                if (callMatch != null) {
-                    setCallState(callMatch.first, callMatch.second, callMatch.third)
-                } else {
-                    clearCallState()
-                }
-                _appNotifications.value = kept
+                clearCallState()
+                clearAppNotifications()
             }
+            return
+        }
+
+        val callMatch = current.firstNotNullOfOrNull { extractCallState(it) }
+        val selfPkg = packageName
+
+        // Group non-summary, non-ongoing notifications by packageName.
+        val grouped = HashMap<String, MutableList<AppNotificationPreview>>()
+        for (sbn in current) {
+            val pkg = sbn.packageName ?: continue
+            if (pkg == selfPkg) continue
+            val notification = sbn.notification ?: continue
+            if (shouldIgnoreForPreview(sbn, notification)) continue
+            val preview = parseSinglePreview(sbn, notification) ?: continue
+            grouped.getOrPut(pkg) { ArrayList() }.add(preview)
+        }
+
+        // For each app: sort by postTime descending (latest first), keep ONLY top 1 + total count.
+        val freshLatest = HashMap<String, AppNotificationPreview>(grouped.size)
+        for ((pkg, list) in grouped) {
+            list.sortByDescending { it.latestWhenMs }
+            val top = list.first()
+            freshLatest[pkg] = top.copy(count = list.size)
+        }
+
+        val kept = if (freshLatest.size <= MAX_TRACKED_PACKAGES) {
+            freshLatest
+        } else {
+            freshLatest.values
+                .sortedByDescending { it.latestWhenMs }
+                .take(MAX_TRACKED_PACKAGES)
+                .associateBy { it.packageName }
+        }
+        activeKeysByPackage.clear()
+        latestMap.clear()
+        for ((pkg, preview) in kept) {
+            latestMap[pkg] = preview
+        }
+        topHomeCutoffMs = computeTopTwoCutoff(kept)
+
+        withContext(Dispatchers.Main) {
+            if (callMatch != null) {
+                setCallState(callMatch.first, callMatch.second, callMatch.third)
+            } else {
+                clearCallState()
+            }
+            _appNotifications.value = kept
         }
     }
 
