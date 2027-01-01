@@ -345,6 +345,7 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
             calendarApp = state.calendarApp,
             onQueryChanged = viewModel::onQueryChanged,
             onLaunchApp = { app -> viewModel.launchWithSpringTransition(app, rootHeightPx * 0.5f) },
+            onLongPressApp = viewModel::openAppMenu,
             onOpenCalculator = viewModel::openCalculator,
             onOpenCalendarAtDate = viewModel::openCalendarAtDate,
             onDismiss = viewModel::closeSearch,

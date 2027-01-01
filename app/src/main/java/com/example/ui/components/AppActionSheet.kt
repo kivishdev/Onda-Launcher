@@ -114,13 +114,30 @@ fun AppActionSheet(
                 tag = "sheet_info_button",
                 onClick = { onOpenInfo(app) },
             )
-            SheetActionRow(
-                icon = Icons.Outlined.DeleteOutline,
-                label = stringResource(R.string.action_uninstall),
-                tag = "sheet_uninstall_button",
-                isDestructive = true,
-                onClick = { onUninstall(app) },
-            )
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val isSystemApp = androidx.compose.runtime.remember(app.packageName) {
+                runCatching {
+                    val info = context.packageManager.getApplicationInfo(app.packageName, 0)
+                    (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                }.getOrDefault(false)
+            }
+            if (isSystemApp) {
+                SheetActionRow(
+                    icon = Icons.Outlined.Info,
+                    label = "Force stop",
+                    tag = "sheet_force_stop_button",
+                    isDestructive = true,
+                    onClick = { onOpenInfo(app) },
+                )
+            } else {
+                SheetActionRow(
+                    icon = Icons.Outlined.DeleteOutline,
+                    label = stringResource(R.string.action_uninstall),
+                    tag = "sheet_uninstall_button",
+                    isDestructive = true,
+                    onClick = { onUninstall(app) },
+                )
+            }
         }
     }
 }

@@ -12,8 +12,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,6 +79,7 @@ import com.example.model.InstalledApp
  * - Clean Calculator & Calendar instant rows
  * - Rust-ranked matching apps list right beneath the search bar
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SearchOverlay(
     visible: Boolean,
@@ -89,6 +92,7 @@ fun SearchOverlay(
     calendarApp: InstalledApp?,
     onQueryChanged: (String) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
+    onLongPressApp: (InstalledApp) -> Unit,
     onOpenCalculator: () -> Unit,
     onOpenCalendarAtDate: (Long) -> Unit,
     onDismiss: () -> Unit,
@@ -325,7 +329,10 @@ fun SearchOverlay(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { onLaunchApp(app) }
+                                    .combinedClickable(
+                                        onClick = { onLaunchApp(app) },
+                                        onLongClick = { onLongPressApp(app) },
+                                    )
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                             ) {
                                 if (showAppIcons && app.icon != null) {
