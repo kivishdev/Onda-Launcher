@@ -1,61 +1,106 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.SmartButton
+import androidx.compose.material.icons.outlined.SwapVert
+import androidx.compose.material.icons.outlined.TextFields
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.InstalledApp
 import com.example.model.LauncherPrefs
 import com.example.model.PhysicsPreset
+import com.example.ui.theme.OndaFontStyle
 import com.example.ui.theme.OndaThemeMode
+import com.example.ui.theme.SystemFontOption
+import com.example.ui.theme.WallpaperCatalog
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+private enum class SettingsPage {
+    ROOT,
+    APPEARANCE,
+    FONTS,
+    MOTION,
+    BEHAVIOR,
+    ISLAND,
+    HIDDEN_APPS,
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsSheet(
     prefs: LauncherPrefs,
     hiddenApps: List<InstalledApp>,
     isDefaultLauncher: Boolean,
     hasNotificationAccess: Boolean,
+    systemFonts: List<SystemFontOption>,
     isPreviewMusicActive: Boolean,
     isPreviewCallActive: Boolean,
     onSelectTheme: (OndaThemeMode) -> Unit,
-    onSelectFontStyle: (com.example.ui.theme.OndaFontStyle) -> Unit,
+    onSelectWallpaper: (String) -> Unit,
+    onApplyWallpaper: () -> Unit,
+    onSelectFontFamily: (String) -> Unit,
+    onSelectFontStyle: (OndaFontStyle) -> Unit,
     onSelectPreset: (PhysicsPreset) -> Unit,
     onToggleShowIcons: (Boolean) -> Unit,
     onToggleWavePreview: (Boolean) -> Unit,
@@ -63,6 +108,7 @@ fun SettingsSheet(
     onToggleHaptics: (Boolean) -> Unit,
     onToggleDynamicIsland: (Boolean) -> Unit,
     onSelectRailOnLeft: (Boolean) -> Unit,
+    onEditHomeLayout: () -> Unit,
     onOpenMediaAccess: () -> Unit,
     onPreviewMusic: () -> Unit,
     onPreviewCall: () -> Unit,
@@ -73,400 +119,581 @@ fun SettingsSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var currentPage by remember { mutableStateOf(SettingsPage.ROOT) }
+
+    BackHandler(enabled = currentPage != SettingsPage.ROOT) {
+        currentPage = SettingsPage.ROOT
+    }
+
+    val activeFontOption = remember(systemFonts, prefs.fontFamilyKey) {
+        systemFonts.firstOrNull { it.key == prefs.fontFamilyKey } ?: systemFonts.firstOrNull()
+    }
+    val activeWallpaper = remember(prefs.themeMode, prefs.wallpaperKey) {
+        WallpaperCatalog.resolve(prefs.wallpaperKey, prefs.themeMode)
+    }
+    val themeWallpapers = remember(prefs.themeMode) {
+        WallpaperCatalog.optionsForTheme(prefs.themeMode)
+    }
+    val activeThemeLabel = when (prefs.themeMode) {
+        OndaThemeMode.OBSIDIAN -> stringResource(R.string.settings_theme_obsidian)
+        OndaThemeMode.PAPER -> stringResource(R.string.settings_theme_paper)
+        OndaThemeMode.OLED -> stringResource(R.string.settings_theme_oled)
+    }
+    val activePresetLabel = when (prefs.physicsPreset) {
+        PhysicsPreset.FLUID -> stringResource(R.string.settings_preset_fluid)
+        PhysicsPreset.SNAPPY -> stringResource(R.string.settings_preset_snappy)
+        PhysicsPreset.SILK -> stringResource(R.string.settings_preset_silk)
+    }
+    val activeRailLabel = stringResource(
+        if (prefs.railOnLeft) R.string.settings_rail_left else R.string.settings_rail_right,
+    )
+    val pageTitle = when (currentPage) {
+        SettingsPage.ROOT -> stringResource(R.string.settings_title)
+        SettingsPage.APPEARANCE -> stringResource(R.string.settings_row_theme_title)
+        SettingsPage.FONTS -> stringResource(R.string.settings_font_style)
+        SettingsPage.MOTION -> stringResource(R.string.settings_section_motion)
+        SettingsPage.BEHAVIOR -> stringResource(R.string.settings_row_behavior_title)
+        SettingsPage.ISLAND -> stringResource(R.string.settings_dynamic_island)
+        SettingsPage.HIDDEN_APPS -> stringResource(R.string.hidden_apps_title)
+    }
+    val pageSubtitle = when (currentPage) {
+        SettingsPage.ROOT -> stringResource(R.string.settings_subtitle)
+        SettingsPage.FONTS -> stringResource(R.string.settings_font_count, systemFonts.size)
+        SettingsPage.HIDDEN_APPS -> stringResource(R.string.settings_row_hidden_count, hiddenApps.size)
+        else -> null
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
-                .padding(horizontal = 22.dp)
+                .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
+            // Clean persistent header with back arrow on sub-pages
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    text = stringResource(R.string.settings_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                IconButton(
-                    onClick = onRefreshApps,
-                    modifier = Modifier.testTag("settings_refresh_apps_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = "Refresh app index",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                if (currentPage != SettingsPage.ROOT) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        IconButton(
+                            onClick = { currentPage = SettingsPage.ROOT },
+                            modifier = Modifier.testTag("settings_back_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.action_back),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                 }
-            }
-
-            // Scroll & Animation Feel
-            SectionLabel(stringResource(R.string.settings_physics_preset))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                SegmentedChip(
-                    label = stringResource(R.string.settings_preset_fluid),
-                    selected = prefs.physicsPreset == PhysicsPreset.FLUID,
-                    tag = "preset_fluid_chip",
-                    onClick = { onSelectPreset(PhysicsPreset.FLUID) },
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                     modifier = Modifier.weight(1f),
-                )
-                SegmentedChip(
-                    label = stringResource(R.string.settings_preset_snappy),
-                    selected = prefs.physicsPreset == PhysicsPreset.SNAPPY,
-                    tag = "preset_snappy_chip",
-                    onClick = { onSelectPreset(PhysicsPreset.SNAPPY) },
-                    modifier = Modifier.weight(1f),
-                )
-                SegmentedChip(
-                    label = stringResource(R.string.settings_preset_silk),
-                    selected = prefs.physicsPreset == PhysicsPreset.SILK,
-                    tag = "preset_silk_chip",
-                    onClick = { onSelectPreset(PhysicsPreset.SILK) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            // Appearance Section
-            SectionLabel(stringResource(R.string.settings_section_appearance))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                SegmentedChip(
-                    label = stringResource(R.string.settings_theme_obsidian),
-                    selected = prefs.themeMode == OndaThemeMode.OBSIDIAN,
-                    tag = "theme_obsidian_chip",
-                    onClick = { onSelectTheme(OndaThemeMode.OBSIDIAN) },
-                    modifier = Modifier.weight(1f),
-                )
-                SegmentedChip(
-                    label = stringResource(R.string.settings_theme_paper),
-                    selected = prefs.themeMode == OndaThemeMode.PAPER,
-                    tag = "theme_paper_chip",
-                    onClick = { onSelectTheme(OndaThemeMode.PAPER) },
-                    modifier = Modifier.weight(1f),
-                )
-                SegmentedChip(
-                    label = stringResource(R.string.settings_theme_oled),
-                    selected = prefs.themeMode == OndaThemeMode.OLED,
-                    tag = "theme_oled_chip",
-                    onClick = { onSelectTheme(OndaThemeMode.OLED) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            SectionLabel("Font style")
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                SegmentedChip(
-                    label = "System",
-                    selected = prefs.fontStyle == com.example.ui.theme.OndaFontStyle.SYSTEM,
-                    tag = "font_system_chip",
-                    onClick = { onSelectFontStyle(com.example.ui.theme.OndaFontStyle.SYSTEM) },
-                    modifier = Modifier.weight(1f),
-                )
-                SegmentedChip(
-                    label = "Serif",
-                    selected = prefs.fontStyle == com.example.ui.theme.OndaFontStyle.SERIF,
-                    tag = "font_serif_chip",
-                    onClick = { onSelectFontStyle(com.example.ui.theme.OndaFontStyle.SERIF) },
-                    modifier = Modifier.weight(1f),
-                )
-                SegmentedChip(
-                    label = "Mono",
-                    selected = prefs.fontStyle == com.example.ui.theme.OndaFontStyle.MONO,
-                    tag = "font_mono_chip",
-                    onClick = { onSelectFontStyle(com.example.ui.theme.OndaFontStyle.MONO) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            SectionLabel(stringResource(R.string.settings_rail_side))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                SegmentedChip(
-                    label = stringResource(R.string.settings_rail_left),
-                    selected = prefs.railOnLeft,
-                    tag = "rail_left_chip",
-                    onClick = { onSelectRailOnLeft(true) },
-                    modifier = Modifier.weight(1f),
-                )
-                SegmentedChip(
-                    label = stringResource(R.string.settings_rail_right),
-                    selected = !prefs.railOnLeft,
-                    tag = "rail_right_chip",
-                    onClick = { onSelectRailOnLeft(false) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                ToggleRow(
-                    title = stringResource(R.string.settings_show_icons),
-                    subtitle = stringResource(R.string.settings_show_icons_desc),
-                    checked = prefs.showAppIcons,
-                    tag = "toggle_show_icons",
-                    onCheckedChange = onToggleShowIcons,
-                )
-                ToggleRow(
-                    title = stringResource(R.string.settings_show_wave_badge),
-                    subtitle = stringResource(R.string.settings_show_wave_badge_desc),
-                    checked = prefs.showWavePreview,
-                    tag = "toggle_wave_preview",
-                    onCheckedChange = onToggleWavePreview,
-                )
-                ToggleRow(
-                    title = stringResource(R.string.settings_24h_clock),
-                    subtitle = null,
-                    checked = prefs.use24HourClock,
-                    tag = "toggle_24h_clock",
-                    onCheckedChange = onToggle24hClock,
-                )
-                ToggleRow(
-                    title = stringResource(R.string.settings_haptics),
-                    subtitle = stringResource(R.string.settings_haptics_desc),
-                    checked = prefs.enableHaptics,
-                    tag = "toggle_haptics",
-                    onCheckedChange = onToggleHaptics,
-                )
-                ToggleRow(
-                    title = stringResource(R.string.settings_dynamic_island),
-                    subtitle = stringResource(R.string.settings_dynamic_island_desc),
-                    checked = prefs.enableDynamicIsland,
-                    tag = "toggle_dynamic_island",
-                    onCheckedChange = onToggleDynamicIsland,
-                )
-            }
-
-            if (prefs.enableDynamicIsland) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-                        .clickable(onClick = onOpenMediaAccess)
-                        .padding(horizontal = 16.dp, vertical = 14.dp)
-                        .testTag("settings_media_access_row"),
                 ) {
-                    Icon(
-                        imageVector = if (hasNotificationAccess) {
-                            Icons.Outlined.CheckCircle
-                        } else {
-                            Icons.Outlined.MusicNote
-                        },
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(22.dp),
+                    Text(
+                        text = pageTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Column(modifier = Modifier.weight(1f)) {
+                    if (pageSubtitle != null) {
                         Text(
-                            text = stringResource(
-                                if (hasNotificationAccess) {
-                                    R.string.settings_media_access_connected
-                                } else {
-                                    R.string.settings_media_access_needed
-                                },
-                            ),
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_media_access_desc),
+                            text = pageSubtitle,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
                         )
                     }
                 }
-
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-
-            // Default Launcher Role Row
-            SectionLabel(stringResource(R.string.settings_section_apps))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
-                    .clickable(onClick = onSetDefaultLauncher)
-                    .padding(horizontal = 16.dp, vertical = 14.dp)
-                    .testTag("settings_default_launcher_row"),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Home,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(22.dp),
-                )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (isDefaultLauncher) "Onda is your default home" else stringResource(R.string.action_set_default_launcher),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_launcher_role_desc),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                if (currentPage == SettingsPage.ROOT) {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        IconButton(
+                            onClick = onRefreshApps,
+                            modifier = Modifier.testTag("settings_refresh_apps_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = stringResource(R.string.settings_refresh_cd),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                 }
             }
 
-            // Hidden Apps list
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "${stringResource(R.string.hidden_apps_title)} (${hiddenApps.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (hiddenApps.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.hidden_apps_empty),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-                    )
-                } else {
-                    hiddenApps.forEach { app ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .padding(vertical = 4.dp),
-                        ) {
-                            AppBadgeIcon(app = app, sizeDp = 30)
-                            Text(
-                                text = app.label,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 12.dp),
-                            )
-                            IconButton(
-                                onClick = { onUnhideApp(app) },
-                                modifier = Modifier.testTag("unhide_${app.packageName}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Visibility,
-                                    contentDescription = stringResource(R.string.action_unhide_app),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp),
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            AnimatedContent(
+                targetState = currentPage,
+                transitionSpec = {
+                    val enteringSubPage = targetState != SettingsPage.ROOT
+                    if (enteringSubPage) {
+                        (slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { it / 5 } + fadeIn()) togetherWith
+                            (slideOutHorizontally(spring(stiffness = Spring.StiffnessMedium)) { -it / 6 } + fadeOut())
+                    } else {
+                        (slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { -it / 5 } + fadeIn()) togetherWith
+                            (slideOutHorizontally(spring(stiffness = Spring.StiffnessMedium)) { it / 6 } + fadeOut())
+                    }
+                },
+                label = "settings_page_transition",
+            ) { page ->
+                when (page) {
+                    SettingsPage.ROOT -> {
+                        val behaviorSummary = buildList {
+                            if (prefs.showAppIcons) add("Icons")
+                            add(if (prefs.use24HourClock) "24h" else "12h")
+                            if (prefs.enableHaptics) add("Haptics")
+                        }.joinToString(" · ")
+                        val islandSummary = if (!prefs.enableDynamicIsland) {
+                            stringResource(R.string.settings_row_off)
+                        } else if (hasNotificationAccess) {
+                            "${stringResource(R.string.settings_row_on)} · ${stringResource(R.string.settings_action_connected)}"
+                        } else {
+                            stringResource(R.string.settings_media_access_needed)
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                SettingsSectionHeader(
+                                    icon = Icons.Outlined.Palette,
+                                    title = stringResource(R.string.settings_section_appearance),
                                 )
+                                SettingsSectionCard {
+                                    SettingsMenuRow(
+                                        icon = Icons.Outlined.Wallpaper,
+                                        title = stringResource(R.string.settings_row_theme_title),
+                                        subtitle = "$activeThemeLabel · ${activeWallpaper.displayName}",
+                                        tag = "settings_nav_appearance",
+                                        onClick = { currentPage = SettingsPage.APPEARANCE },
+                                    )
+                                    SectionCardDivider()
+                                    SettingsMenuRow(
+                                        icon = Icons.Outlined.TextFields,
+                                        title = stringResource(R.string.settings_font_style),
+                                        subtitle = activeFontOption?.displayName ?: "Outfit",
+                                        subtitleFontFamily = activeFontOption?.family,
+                                        badge = systemFonts.size.toString(),
+                                        tag = "settings_nav_fonts",
+                                        onClick = { currentPage = SettingsPage.FONTS },
+                                    )
+                                    SectionCardDivider()
+                                    SettingsMenuRow(
+                                        icon = Icons.Outlined.Animation,
+                                        title = stringResource(R.string.settings_section_motion),
+                                        subtitle = "$activePresetLabel · $activeRailLabel",
+                                        tag = "settings_nav_motion",
+                                        onClick = { currentPage = SettingsPage.MOTION },
+                                    )
+                                }
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                SettingsSectionHeader(
+                                    icon = Icons.Outlined.Tune,
+                                    title = stringResource(R.string.settings_section_apps),
+                                )
+                                SettingsSectionCard {
+                                    SettingsMenuRow(
+                                        icon = Icons.Outlined.Tune,
+                                        title = stringResource(R.string.settings_row_behavior_title),
+                                        subtitle = behaviorSummary,
+                                        tag = "settings_nav_behavior",
+                                        onClick = { currentPage = SettingsPage.BEHAVIOR },
+                                    )
+                                    SectionCardDivider()
+                                    SettingsMenuRow(
+                                        icon = Icons.Outlined.SmartButton,
+                                        title = stringResource(R.string.settings_dynamic_island),
+                                        subtitle = islandSummary,
+                                        tag = "settings_nav_island",
+                                        onClick = { currentPage = SettingsPage.ISLAND },
+                                    )
+                                    SectionCardDivider()
+                                    SettingsMenuRow(
+                                        icon = Icons.Outlined.VisibilityOff,
+                                        title = stringResource(R.string.hidden_apps_title),
+                                        subtitle = stringResource(R.string.settings_row_hidden_count, hiddenApps.size),
+                                        badge = if (hiddenApps.isNotEmpty()) hiddenApps.size.toString() else null,
+                                        tag = "settings_nav_hidden_apps",
+                                        onClick = { currentPage = SettingsPage.HIDDEN_APPS },
+                                    )
+                                    SectionCardDivider()
+                                    ActionRowItem(
+                                        icon = if (isDefaultLauncher) Icons.Outlined.CheckCircle else Icons.Outlined.Home,
+                                        title = stringResource(
+                                            if (isDefaultLauncher) {
+                                                R.string.settings_default_home_active
+                                            } else {
+                                                R.string.action_set_default_launcher
+                                            },
+                                        ),
+                                        subtitle = stringResource(R.string.settings_launcher_role_desc),
+                                        actionLabel = stringResource(
+                                            if (isDefaultLauncher) {
+                                                R.string.settings_action_active
+                                            } else {
+                                                R.string.settings_action_set_home
+                                            },
+                                        ),
+                                        isPositiveState = isDefaultLauncher,
+                                        tag = "settings_default_launcher_row",
+                                        onClick = onSetDefaultLauncher,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsPage.APPEARANCE -> {
+                        SettingsSectionCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_theme_label),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                UnderlineSelectorRow(
+                                    options = listOf(
+                                        OndaThemeMode.OBSIDIAN to stringResource(R.string.settings_theme_obsidian),
+                                        OndaThemeMode.PAPER to stringResource(R.string.settings_theme_paper),
+                                        OndaThemeMode.OLED to stringResource(R.string.settings_theme_oled),
+                                    ),
+                                    selected = prefs.themeMode,
+                                    tagPrefix = "theme",
+                                    onSelect = onSelectTheme,
+                                )
+                            }
+                            SectionCardDivider()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_wallpaper_style),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    themeWallpapers.forEach { option ->
+                                        WallpaperThumbnailTile(
+                                            option = option,
+                                            selected = option.key == activeWallpaper.key,
+                                            onClick = { onSelectWallpaper(option.key) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                            SectionCardDivider()
+                            ActionRowItem(
+                                icon = Icons.Outlined.Wallpaper,
+                                title = stringResource(R.string.settings_apply_wallpaper),
+                                subtitle = stringResource(R.string.settings_apply_wallpaper_desc),
+                                actionLabel = stringResource(R.string.settings_action_apply),
+                                isPositiveState = false,
+                                tag = "settings_apply_wallpaper_row",
+                                onClick = onApplyWallpaper,
+                            )
+                        }
+                    }
+
+                    SettingsPage.FONTS -> {
+                        SettingsSectionCard {
+                            FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                maxItemsInEachRow = 3,
+                            ) {
+                                systemFonts.forEach { fontOption ->
+                                    FontPreviewTile(
+                                        option = fontOption,
+                                        selected = fontOption.key == prefs.fontFamilyKey,
+                                        onClick = { onSelectFontFamily(fontOption.key) },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                val remainder = systemFonts.size % 3
+                                if (remainder != 0) {
+                                    repeat(3 - remainder) {
+                                        Spacer(modifier = Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsPage.MOTION -> {
+                        SettingsSectionCard {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_physics_preset),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                val presets = listOf(
+                                    PhysicsPreset.FLUID to stringResource(R.string.settings_preset_fluid),
+                                    PhysicsPreset.SNAPPY to stringResource(R.string.settings_preset_snappy),
+                                    PhysicsPreset.SILK to stringResource(R.string.settings_preset_silk),
+                                )
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    presets.forEachIndexed { index, (preset, label) ->
+                                        SegmentedButton(
+                                            selected = prefs.physicsPreset == preset,
+                                            onClick = { onSelectPreset(preset) },
+                                            shape = SegmentedButtonDefaults.itemShape(
+                                                index = index,
+                                                count = presets.size,
+                                            ),
+                                            colors = SegmentedButtonDefaults.colors(
+                                                activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                activeBorderColor = MaterialTheme.colorScheme.primary,
+                                                inactiveContainerColor = Color.Transparent,
+                                                inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                            ),
+                                            modifier = Modifier.testTag("preset_${preset.name.lowercase(Locale.ROOT)}_chip"),
+                                        ) {
+                                            Text(text = label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                            SectionCardDivider()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_rail_side),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                val sides = listOf(
+                                    true to stringResource(R.string.settings_rail_left),
+                                    false to stringResource(R.string.settings_rail_right),
+                                )
+                                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                    sides.forEachIndexed { index, (isLeft, label) ->
+                                        SegmentedButton(
+                                            selected = prefs.railOnLeft == isLeft,
+                                            onClick = { onSelectRailOnLeft(isLeft) },
+                                            shape = SegmentedButtonDefaults.itemShape(
+                                                index = index,
+                                                count = sides.size,
+                                            ),
+                                            colors = SegmentedButtonDefaults.colors(
+                                                activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                activeBorderColor = MaterialTheme.colorScheme.primary,
+                                                inactiveContainerColor = Color.Transparent,
+                                                inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                            ),
+                                            modifier = Modifier.testTag(if (isLeft) "rail_left_chip" else "rail_right_chip"),
+                                        ) {
+                                            Text(text = label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                        }
+                                    }
+                                }
+                            }
+                            SectionCardDivider()
+                            ActionRowItem(
+                                icon = Icons.Outlined.SwapVert,
+                                title = stringResource(R.string.settings_edit_home_layout),
+                                subtitle = stringResource(R.string.settings_edit_home_layout_desc),
+                                actionLabel = stringResource(R.string.settings_action_edit),
+                                isPositiveState = false,
+                                tag = "settings_edit_home_layout_row",
+                                onClick = onEditHomeLayout,
+                            )
+                        }
+                    }
+
+                    SettingsPage.BEHAVIOR -> {
+                        SettingsSectionCard {
+                            SettingsToggleRow(
+                                icon = Icons.Outlined.GridView,
+                                title = stringResource(R.string.settings_show_icons),
+                                subtitle = stringResource(R.string.settings_show_icons_desc),
+                                checked = prefs.showAppIcons,
+                                tag = "toggle_show_icons",
+                                onCheckedChange = onToggleShowIcons,
+                            )
+                            SectionCardDivider()
+                            SettingsToggleRow(
+                                icon = Icons.Outlined.TextFields,
+                                title = stringResource(R.string.settings_show_wave_badge),
+                                subtitle = stringResource(R.string.settings_show_wave_badge_desc),
+                                checked = prefs.showWavePreview,
+                                tag = "toggle_wave_preview",
+                                onCheckedChange = onToggleWavePreview,
+                            )
+                            SectionCardDivider()
+                            SettingsToggleRow(
+                                icon = Icons.Outlined.Schedule,
+                                title = stringResource(R.string.settings_24h_clock),
+                                subtitle = null,
+                                checked = prefs.use24HourClock,
+                                tag = "toggle_24h_clock",
+                                onCheckedChange = onToggle24hClock,
+                            )
+                            SectionCardDivider()
+                            SettingsToggleRow(
+                                icon = Icons.Outlined.Vibration,
+                                title = stringResource(R.string.settings_haptics),
+                                subtitle = stringResource(R.string.settings_haptics_desc),
+                                checked = prefs.enableHaptics,
+                                tag = "toggle_haptics",
+                                onCheckedChange = onToggleHaptics,
+                            )
+                        }
+                    }
+
+                    SettingsPage.ISLAND -> {
+                        SettingsSectionCard {
+                            SettingsToggleRow(
+                                icon = Icons.Outlined.SmartButton,
+                                title = stringResource(R.string.settings_dynamic_island),
+                                subtitle = stringResource(R.string.settings_dynamic_island_desc),
+                                checked = prefs.enableDynamicIsland,
+                                tag = "toggle_dynamic_island",
+                                onCheckedChange = onToggleDynamicIsland,
+                            )
+                            if (prefs.enableDynamicIsland) {
+                                SectionCardDivider()
+                                ActionRowItem(
+                                    icon = if (hasNotificationAccess) {
+                                        Icons.Outlined.CheckCircle
+                                    } else {
+                                        Icons.Outlined.MusicNote
+                                    },
+                                    title = stringResource(
+                                        if (hasNotificationAccess) {
+                                            R.string.settings_media_access_connected
+                                        } else {
+                                            R.string.settings_media_access_needed
+                                        },
+                                    ),
+                                    subtitle = stringResource(R.string.settings_media_access_desc),
+                                    actionLabel = stringResource(
+                                        if (hasNotificationAccess) {
+                                            R.string.settings_action_connected
+                                        } else {
+                                            R.string.settings_action_manage
+                                        },
+                                    ),
+                                    isPositiveState = hasNotificationAccess,
+                                    tag = "settings_media_access_row",
+                                    onClick = onOpenMediaAccess,
+                                )
+                            }
+                        }
+                    }
+
+                    SettingsPage.HIDDEN_APPS -> {
+                        SettingsSectionCard {
+                            if (hiddenApps.isEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 18.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Visibility,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.hidden_apps_empty),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                    )
+                                }
+                            } else {
+                                hiddenApps.forEachIndexed { index, app ->
+                                    if (index > 0) SectionCardDivider()
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                    ) {
+                                        AppBadgeIcon(app = app, sizeDp = 30)
+                                        Text(
+                                            text = app.label,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(horizontal = 12.dp),
+                                        )
+                                        IconButton(
+                                            onClick = { onUnhideApp(app) },
+                                            modifier = Modifier.testTag("unhide_${app.packageName}"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Visibility,
+                                                contentDescription = stringResource(R.string.action_unhide_app),
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(20.dp),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text.uppercase(Locale.getDefault()),
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-}
-
-@Composable
-private fun SegmentedChip(
-    label: String,
-    selected: Boolean,
-    tag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.background.copy(alpha = 0.55f)
-                }
-            )
-            .clickable(onClick = onClick)
-            .testTag(tag),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onSurface
-            },
-        )
-    }
-}
-
-@Composable
-private fun ToggleRow(
-    title: String,
-    subtitle: String?,
-    checked: Boolean,
-    tag: String,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 6.dp)
-            .testTag(tag),
-    ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
-            ),
-        )
     }
 }

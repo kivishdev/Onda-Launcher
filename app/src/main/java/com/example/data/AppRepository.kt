@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -13,6 +14,11 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
+import android.os.UserHandle
+import android.os.UserManager
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
@@ -32,11 +38,33 @@ import kotlinx.coroutines.withContext
 class AppRepository(private val context: Context) {
 
     private val packageManager: PackageManager = context.packageManager
+    private val launcherApps: LauncherApps? = context.getSystemService(LauncherApps::class.java)
+    private val userManager: UserManager? = context.getSystemService(UserManager::class.java)
     private val selfPackage: String = context.packageName
     private val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
 
     val isLowRamDevice: Boolean = activityManager?.isLowRamDevice == true ||
         (activityManager?.memoryClass ?: 128) <= 96
+
+    /**
+     * Subscribes to Android's official [LauncherApps.Callback] so newly sideloaded APKs
+     * and `<activity-alias>` icon switches (e.g. Echo Music, Pixelboard) refresh immediately
+     * without relying solely on implicit package broadcasts.
+     */
+    fun registerLauncherCallback(onPackagesChanged: () -> Unit): AutoCloseable? {
+        val la = launcherApps ?: return null
+        val callback = object : LauncherApps.Callback() {
+            override fun onPackageRemoved(packageName: String?, user: UserHandle?) = onPackagesChanged()
+            override fun onPackageAdded(packageName: String?, user: UserHandle?) = onPackagesChanged()
+            override fun onPackageChanged(packageName: String?, user: UserHandle?) = onPackagesChanged()
+            override fun onPackagesAvailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = onPackagesChanged()
+            override fun onPackagesUnavailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = onPackagesChanged()
+        }
+        return runCatching {
+            la.registerCallback(callback, Handler(Looper.getMainLooper()))
+            AutoCloseable { runCatching { la.unregisterCallback(callback) } }
+        }.getOrNull()
+    }
 
     // Target icon decode size in pixels: drastically smaller on 2 GB RAM phones to cut bitmap RAM ~55%.
     private val iconSizePx: Int = run {
@@ -67,33 +95,92 @@ class AppRepository(private val context: Context) {
         launchCounts: Map<String, Int>,
         lastLaunchTimes: Map<String, Long>,
     ): List<InstalledApp> = withContext(Dispatchers.IO) {
+        val activeKeys = HashSet<String>(96)
+        val result = ArrayList<InstalledApp>(96)
+        var nextId = 1
+
+        // 1. Official Android LauncherApps discovery across all profiles (personal, work, clone, Private Space).
+        // Properly catches sideloaded APKs and <activity-alias> icon-switcher apps (e.g. Echo Music, Pixelboard).
+        val la = launcherApps
+        val um = userManager
+        val profiles: List<UserHandle> = runCatching {
+            val merged = LinkedHashSet<UserHandle>()
+            la?.profiles?.let { merged.addAll(it) }
+            um?.userProfiles?.let { merged.addAll(it) }
+            if (merged.isEmpty()) merged.add(Process.myUserHandle())
+            merged.toList()
+        }.getOrDefault(listOf(Process.myUserHandle()))
+
+        if (la != null) {
+            for (user in profiles) {
+                val userSerial = runCatching { um?.getSerialNumberForUser(user) ?: 0L }.getOrDefault(0L)
+                val activities = runCatching { la.getActivityList(null, user) }.getOrDefault(emptyList())
+                for (info in activities) {
+                    val comp = info.componentName ?: continue
+                    val pkg = comp.packageName ?: continue
+                    val actName = comp.className ?: continue
+                    if (pkg == selfPackage) continue
+
+                    val key = "$userSerial:$pkg/$actName"
+                    if (!activeKeys.add(key)) continue
+
+                    val label = runCatching {
+                        info.label?.toString()?.trim().orEmpty()
+                    }.getOrDefault("").ifEmpty {
+                        pkg.substringAfterLast('.')
+                    }
+                    if (label.isEmpty()) continue
+
+                    val icon = runCatching {
+                        loadCachedIcon(key) { info.getBadgedIcon(0) }
+                    }.getOrNull()
+
+                    result.add(
+                        InstalledApp(
+                            id = nextId++,
+                            label = label,
+                            packageName = pkg,
+                            activityName = actName,
+                            icon = icon,
+                            bucketIndex = computeBucket(label),
+                            launchCount = launchCounts[pkg] ?: 0,
+                            lastLaunchedMs = lastLaunchTimes[pkg] ?: 0L,
+                            userSerial = userSerial,
+                        )
+                    )
+                }
+            }
+        }
+
+        // 2. Fallback / union pass via PackageManager (MATCH_ALL + direct-boot aware) for any OEM quirk
+        // where an active LAUNCHER activity or <activity-alias> isn't returned by LauncherApps.
+        val mySerial = runCatching { um?.getSerialNumberForUser(Process.myUserHandle()) ?: 0L }.getOrDefault(0L)
         val intent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
         }
+        val queryFlags = (
+            PackageManager.MATCH_ALL or
+                PackageManager.MATCH_DIRECT_BOOT_AWARE or
+                PackageManager.MATCH_DIRECT_BOOT_UNAWARE
+            ).toLong()
         val resolveInfos = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 packageManager.queryIntentActivities(
                     intent,
-                    PackageManager.ResolveInfoFlags.of(0L),
+                    PackageManager.ResolveInfoFlags.of(queryFlags),
                 )
             } else {
                 @Suppress("DEPRECATION")
-                packageManager.queryIntentActivities(intent, 0)
+                packageManager.queryIntentActivities(intent, queryFlags.toInt())
             }
         }.getOrDefault(emptyList())
-
-        val activeKeys = HashSet<String>(resolveInfos.size)
-        val result = ArrayList<InstalledApp>(resolveInfos.size)
-        var nextId = 1
 
         for (info in resolveInfos) {
             val activityInfo = info.activityInfo ?: continue
             val pkg = activityInfo.packageName ?: continue
             val actName = activityInfo.name ?: continue
-            // Skip self only; queryIntentActivities(flags=0) already excludes genuinely disabled components,
-            // while apps using <activity-alias> icon switching (e.g. Echo Music, Pixelboard) may report enabled=false.
             if (pkg == selfPackage) continue
-            val key = "$pkg/$actName"
+            val key = "$mySerial:$pkg/$actName"
             if (!activeKeys.add(key)) continue
 
             val label = runCatching {
@@ -117,6 +204,7 @@ class AppRepository(private val context: Context) {
                     bucketIndex = computeBucket(label),
                     launchCount = launchCounts[pkg] ?: 0,
                     lastLaunchedMs = lastLaunchTimes[pkg] ?: 0L,
+                    userSerial = mySerial,
                 )
             )
         }
@@ -173,9 +261,22 @@ class AppRepository(private val context: Context) {
     }
 
     fun launchApp(app: InstalledApp): Boolean {
+        val component = ComponentName(app.packageName, app.activityName)
+        val la = launcherApps
+        val um = userManager
+        if (la != null && um != null) {
+            val userHandle = runCatching { um.getUserForSerialNumber(app.userSerial) }.getOrNull()
+                ?: Process.myUserHandle()
+            val startedViaLauncherApps = runCatching {
+                la.startMainActivity(component, userHandle, null, null)
+                true
+            }.getOrDefault(false)
+            if (startedViaLauncherApps) return true
+        }
+
         val explicit = Intent(Intent.ACTION_MAIN).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
-            component = ComponentName(app.packageName, app.activityName)
+            this.component = component
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
         }
         val launched = runCatching {

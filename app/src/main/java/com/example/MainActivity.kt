@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
             OndaTheme(
                 themeMode = state.prefs.themeMode,
                 fontStyle = state.prefs.fontStyle,
+                fontFamilyKey = state.prefs.fontFamilyKey,
             ) {
                 LauncherRootScreen(viewModel = viewModel)
             }

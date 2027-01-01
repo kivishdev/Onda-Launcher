@@ -32,6 +32,7 @@ private val ObsidianScheme = darkColorScheme(
     surfaceVariant = ObsidianSurfaceHigh,
     onSurfaceVariant = ObsidianInkMuted,
     outline = ObsidianOutline,
+    outlineVariant = ObsidianOutline.copy(alpha = 0.65f),
 )
 
 private val PaperScheme = lightColorScheme(
@@ -48,6 +49,7 @@ private val PaperScheme = lightColorScheme(
     surfaceVariant = PaperSurfaceHigh,
     onSurfaceVariant = PaperInkMuted,
     outline = PaperOutline,
+    outlineVariant = PaperOutline.copy(alpha = 0.8f),
 )
 
 private val OledScheme = darkColorScheme(
@@ -64,6 +66,7 @@ private val OledScheme = darkColorScheme(
     surfaceVariant = OledSurfaceHigh,
     onSurfaceVariant = OledInkMuted,
     outline = OledOutline,
+    outlineVariant = OledOutline.copy(alpha = 0.72f),
 )
 
 private val OndaShapes = Shapes(
@@ -86,6 +89,7 @@ enum class OndaFontStyle(val id: Int) {
 fun OndaTheme(
     themeMode: OndaThemeMode = OndaThemeMode.OBSIDIAN,
     fontStyle: OndaFontStyle = OndaFontStyle.SYSTEM,
+    fontFamilyKey: String? = null,
     content: @Composable () -> Unit,
 ) {
     val scheme = when (themeMode) {
@@ -93,23 +97,28 @@ fun OndaTheme(
         OndaThemeMode.PAPER -> PaperScheme
         OndaThemeMode.OLED -> OledScheme
     }
-    val family = when (fontStyle) {
-        OndaFontStyle.SYSTEM -> androidx.compose.ui.text.font.FontFamily.Default
-        OndaFontStyle.SERIF -> androidx.compose.ui.text.font.FontFamily.Serif
-        OndaFontStyle.MONO -> androidx.compose.ui.text.font.FontFamily.Monospace
+    val effectiveKey = fontFamilyKey?.takeIf { it.isNotBlank() } ?: when (fontStyle) {
+        OndaFontStyle.SYSTEM -> "outfit"
+        OndaFontStyle.SERIF -> "serif"
+        OndaFontStyle.MONO -> "monospace"
     }
-    val typography = OndaTypography.copy(
-        displayLarge = OndaTypography.displayLarge.copy(fontFamily = family),
-        displayMedium = OndaTypography.displayMedium.copy(fontFamily = family),
-        headlineMedium = OndaTypography.headlineMedium.copy(fontFamily = family),
-        titleLarge = OndaTypography.titleLarge.copy(fontFamily = family),
-        titleMedium = OndaTypography.titleMedium.copy(fontFamily = family),
-        bodyLarge = OndaTypography.bodyLarge.copy(fontFamily = family),
-        bodyMedium = OndaTypography.bodyMedium.copy(fontFamily = family),
-        labelLarge = OndaTypography.labelLarge.copy(fontFamily = family),
-        labelMedium = OndaTypography.labelMedium.copy(fontFamily = family),
-        labelSmall = OndaTypography.labelSmall.copy(fontFamily = family),
-    )
+    val family = androidx.compose.runtime.remember(effectiveKey) {
+        SystemFontCatalog.resolveFontFamily(effectiveKey)
+    }
+    val typography = androidx.compose.runtime.remember(family) {
+        OndaTypography.copy(
+            displayLarge = OndaTypography.displayLarge.copy(fontFamily = family),
+            displayMedium = OndaTypography.displayMedium.copy(fontFamily = family),
+            headlineMedium = OndaTypography.headlineMedium.copy(fontFamily = family),
+            titleLarge = OndaTypography.titleLarge.copy(fontFamily = family),
+            titleMedium = OndaTypography.titleMedium.copy(fontFamily = family),
+            bodyLarge = OndaTypography.bodyLarge.copy(fontFamily = family),
+            bodyMedium = OndaTypography.bodyMedium.copy(fontFamily = family),
+            labelLarge = OndaTypography.labelLarge.copy(fontFamily = family),
+            labelMedium = OndaTypography.labelMedium.copy(fontFamily = family),
+            labelSmall = OndaTypography.labelSmall.copy(fontFamily = family),
+        )
+    }
 
     MaterialTheme(
         colorScheme = scheme,

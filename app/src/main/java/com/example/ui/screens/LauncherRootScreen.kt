@@ -87,6 +87,7 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
     // Default HOME launcher: pressing Back on Home must be a no-op (never finish/relaunch MainActivity).
     BackHandler(enabled = state.surface == LauncherSurface.HOME) {
         when {
+            state.isHomeLayoutEditing -> viewModel.exitHomeLayoutEdit()
             state.selectedAppForMenu != null -> viewModel.closeAppMenu()
             state.isSettingsOpen -> viewModel.closeSettings()
             state.isSearchOpen -> viewModel.closeSearch()
@@ -115,6 +116,7 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
     var headerHeightPx by remember { mutableFloatStateOf(with(density) { 74.dp.toPx() }) }
     var railTopPx by remember { mutableFloatStateOf(with(density) { 120.dp.toPx() }) }
     var railBottomPx by remember { mutableFloatStateOf(with(density) { 700.dp.toPx() }) }
+    var homeAppsTopInRootPx by remember { mutableFloatStateOf(0f) }
 
     val statusTopPx = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value * density.density
     val navBottomPx = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().value * density.density
@@ -192,6 +194,7 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
             // Low-RAM-aware RGB_565 wallpaper backdrop
             WallpaperBackdrop(
                 themeMode = state.prefs.themeMode,
+                wallpaperKey = state.prefs.wallpaperKey,
                 widthPx = rootWidthPx.toInt().coerceAtLeast(360),
                 heightPx = rootHeightPx.toInt().coerceAtLeast(640),
                 isLowRamDevice = state.telemetry.isLowRamDevice,
@@ -247,6 +250,9 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                         showIcons = state.prefs.showAppIcons,
                         use24HourClock = state.prefs.use24HourClock,
                         railOnLeft = state.prefs.railOnLeft,
+                        clockYFraction = state.prefs.homeClockYFraction,
+                        appsYFraction = state.prefs.homeAppsYFraction,
+                        isLayoutEditing = state.isHomeLayoutEditing,
                         frame = frame,
                         animationTick = tick,
                         onLaunchApp = { app, anchorY -> viewModel.launchWithSpringTransition(app, anchorY) },
@@ -254,6 +260,10 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                         onOpenSearch = viewModel::openSearch,
                         onOpenSettings = viewModel::openSettings,
                         onOpenClock = viewModel::openClock,
+                        onSaveLayoutPositions = viewModel::saveHomeLayoutPositions,
+                        onResetLayoutPositions = viewModel::resetHomeLayoutPositions,
+                        onExitLayoutEdit = viewModel::exitHomeLayoutEdit,
+                        onAppsTopMeasured = { topPx -> homeAppsTopInRootPx = topPx },
                         onRequestFrame = viewModel::requestFrame,
                     )
 
@@ -277,7 +287,7 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                 }
             }
 
-            if (!state.isSearchOpen) {
+            if (!state.isSearchOpen && !state.isHomeLayoutEditing) {
                 AlphabetWaveRail(
                     engine = viewModel.engine,
                     bucketCounts = state.bucketCounts,
@@ -288,9 +298,17 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                     showWavePreview = state.prefs.showWavePreview,
                     enableHaptics = state.prefs.enableHaptics,
                     railOnLeft = state.prefs.railOnLeft,
+                    isOnHome = state.surface == LauncherSurface.HOME,
+                    preferredTopRootPx = homeAppsTopInRootPx,
                     onRailBoundsChanged = { top, bottom ->
                         railTopPx = top
                         railBottomPx = bottom
+                    },
+                    onGoHome = {
+                        if (state.surface != LauncherSurface.HOME) {
+                            viewModel.openSurface(LauncherSurface.HOME)
+                        }
+                        viewModel.onRailTouchStateChanged(true)
                     },
                     onScrubStart = {
                         if (state.surface != LauncherSurface.ALL_APPS) {
@@ -374,9 +392,13 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                 hiddenApps = state.hiddenApps,
                 isDefaultLauncher = state.isDefaultLauncher,
                 hasNotificationAccess = state.hasNotificationAccess,
+                systemFonts = state.availableSystemFonts,
                 isPreviewMusicActive = state.previewTrack != null,
                 isPreviewCallActive = state.previewCall != null,
                 onSelectTheme = viewModel::setThemeMode,
+                onSelectWallpaper = viewModel::setWallpaperKey,
+                onApplyWallpaper = viewModel::applyCurrentWallpaperToSystem,
+                onSelectFontFamily = viewModel::setFontFamilyKey,
                 onSelectFontStyle = viewModel::setFontStyle,
                 onSelectPreset = viewModel::setPhysicsPreset,
                 onToggleShowIcons = viewModel::setShowIcons,
@@ -385,6 +407,7 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                 onToggleHaptics = viewModel::setEnableHaptics,
                 onToggleDynamicIsland = viewModel::setDynamicIslandEnabled,
                 onSelectRailOnLeft = viewModel::setRailOnLeft,
+                onEditHomeLayout = viewModel::enterHomeLayoutEdit,
                 onOpenMediaAccess = viewModel::openNotificationListenerSettings,
                 onPreviewMusic = viewModel::previewMusicIsland,
                 onPreviewCall = viewModel::previewCallIsland,
@@ -408,17 +431,21 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
 @Composable
 private fun WallpaperBackdrop(
     themeMode: OndaThemeMode,
+    wallpaperKey: String,
     widthPx: Int,
     heightPx: Int,
     isLowRamDevice: Boolean,
 ) {
     val context = LocalContext.current
+    val option = remember(themeMode, wallpaperKey) {
+        com.example.ui.theme.WallpaperCatalog.resolve(wallpaperKey, themeMode)
+    }
     val decodeScale = if (isLowRamDevice) 0.65f else 0.85f
     val targetW = (widthPx * decodeScale).toInt().coerceIn(360, 1080)
     val targetH = (heightPx * decodeScale).toInt().coerceIn(640, 2200)
 
-    when (themeMode) {
-        OndaThemeMode.OLED -> {
+    when {
+        option.isSolidBlack -> {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -426,13 +453,15 @@ private fun WallpaperBackdrop(
             )
         }
 
-        OndaThemeMode.OBSIDIAN -> {
+        option.drawableRes != null -> {
             val previewPainter = if (LocalInspectionMode.current) {
-                painterResource(R.drawable.img_wallpaper_obsidian)
-            } else null
-            val request = remember(context, targetW, targetH) {
+                painterResource(option.drawableRes)
+            } else {
+                null
+            }
+            val request = remember(context, option.drawableRes, targetW, targetH) {
                 ImageRequest.Builder(context)
-                    .data(R.drawable.img_wallpaper_obsidian)
+                    .data(option.drawableRes)
                     .size(targetW, targetH)
                     .scale(Scale.FILL)
                     .allowRgb565(true) // Halves wallpaper bitmap RAM on 2 GB devices
@@ -449,59 +478,56 @@ private fun WallpaperBackdrop(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (!isLowRamDevice) {
+                if (option.scrimTop != null && option.scrimMid != null && option.scrimBottom != null) {
+                    if (!isLowRamDevice) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color(option.scrimTop),
+                                            Color(option.scrimMid),
+                                            Color(option.scrimBottom),
+                                        ),
+                                    ),
+                                ),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(option.scrimMid)),
+                        )
+                    }
+                } else if (option.solidTint != null) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color(0x660E1117),
-                                        Color(0x240E1117),
-                                        Color(0x720E1117),
-                                    )
-                                )
-                            )
-                    )
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(Color(0x400E1117))
+                            .background(Color(option.solidTint)),
                     )
                 }
             }
         }
 
-        OndaThemeMode.PAPER -> {
-            val previewPainter = if (LocalInspectionMode.current) {
-                painterResource(R.drawable.img_wallpaper_paper)
-            } else null
-            val request = remember(context, targetW, targetH) {
-                ImageRequest.Builder(context)
-                    .data(R.drawable.img_wallpaper_paper)
-                    .size(targetW, targetH)
-                    .scale(Scale.FILL)
-                    .allowRgb565(true)
-                    .memoryCachePolicy(CachePolicy.ENABLED)
-                    .crossfade(false)
-                    .build()
-            }
-            Box(modifier = Modifier.fillMaxSize()) {
-                AsyncImage(
-                    model = request,
-                    contentDescription = stringResource(R.string.cd_wallpaper_bg),
-                    placeholder = previewPainter,
-                    error = previewPainter,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0x24F6F3EC))
-                )
-            }
+        option.gradientColors.size >= 2 -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = option.gradientColors.map { Color(it) },
+                        ),
+                    ),
+            )
+        }
+
+        else -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+            )
         }
     }
 }

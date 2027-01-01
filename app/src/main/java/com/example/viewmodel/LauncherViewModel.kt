@@ -11,12 +11,14 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.imageLoader
+import com.example.R
 import com.example.data.AppRepository
 import com.example.data.LauncherPreferences
 import com.example.data.MediaSessionObserver
 import com.example.data.OndaMediaListenerService
 import com.example.data.SmartSearchEngine
 import com.example.data.SmartSearchResult
+import com.example.data.SystemWallpaperHelper
 import com.example.engine.OndaEngineSession
 import com.example.engine.OndaNativeBridge
 import com.example.model.CallIslandState
@@ -28,6 +30,8 @@ import com.example.model.LauncherSurface
 import com.example.model.MediaTrackState
 import com.example.model.PhysicsPreset
 import com.example.ui.theme.OndaThemeMode
+import com.example.ui.theme.SystemFontCatalog
+import com.example.ui.theme.SystemFontOption
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -67,6 +71,8 @@ data class LauncherUiState(
     val previewCall: CallIslandState? = null,
     val hasNotificationAccess: Boolean = false,
     val isIslandExpanded: Boolean = false,
+    val isHomeLayoutEditing: Boolean = false,
+    val availableSystemFonts: List<SystemFontOption> = SystemFontCatalog.baselineFonts(),
 )
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -98,6 +104,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     private var fuzzySearchJob: Job? = null
     private var smartSearchJob: Job? = null
     private var reloadDebounceJob: Job? = null
+    private var launcherCallbackSubscription: AutoCloseable? = null
 
     private val _needsFramePulse = MutableStateFlow(0L)
     val needsFramePulse: StateFlow<Long> = _needsFramePulse.asStateFlow()
@@ -106,6 +113,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         // On 2 GB RAM devices, defer ML Kit initialization until the user actually opens Search.
         if (!repository.isLowRamDevice) {
             smartEngine.warmupModel()
+        }
+        launcherCallbackSubscription = repository.registerLauncherCallback {
+            reloadInstalledAppsDebounced()
+        }
+        viewModelScope.launch {
+            val fonts = withContext(Dispatchers.IO) {
+                SystemFontCatalog.discoverAllSystemFonts()
+            }
+            _uiState.update { it.copy(availableSystemFonts = fonts) }
         }
         viewModelScope.launch {
             mediaObserver.trackState.collect { track ->
@@ -488,15 +504,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         if (!engine.isActive) {
             if (query.isBlank()) return fallbackVisible
             val q = query.trim().lowercase()
-            return fallbackVisible.filter { it.label.lowercase().contains(q) }
+            val qCompact = q.filter { it.isLetterOrDigit() }
+            return fallbackVisible.filter { app ->
+                val labelLower = app.label.lowercase()
+                labelLower.contains(q) ||
+                    (qCompact.isNotEmpty() && labelLower.filter { it.isLetterOrDigit() }.contains(qCompact)) ||
+                    app.packageName.lowercase().contains(q)
+            }
         }
         val rankedIds = engine.searchAppIds(query)
         val ranked = resolveApps(rankedIds, map)
         if (ranked.isNotEmpty()) return ranked
         if (query.isBlank()) return fallbackVisible
         val q = query.trim().lowercase()
-        return fallbackVisible.filter {
-            it.label.lowercase().contains(q) || it.packageName.lowercase().contains(q)
+        val qCompact = q.filter { it.isLetterOrDigit() }
+        return fallbackVisible.filter { app ->
+            val labelLower = app.label.lowercase()
+            labelLower.contains(q) ||
+                (qCompact.isNotEmpty() && labelLower.filter { it.isLetterOrDigit() }.contains(qCompact)) ||
+                app.packageName.lowercase().contains(q)
         }
     }
 
@@ -662,12 +688,39 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         closeAppMenu()
     }
 
+    private var applyWallpaperJob: Job? = null
+
     fun setThemeMode(mode: OndaThemeMode) {
         viewModelScope.launch { preferences.setThemeMode(mode) }
     }
 
+    fun setWallpaperKey(key: String) {
+        viewModelScope.launch { preferences.setWallpaperKey(key) }
+    }
+
+    fun applyCurrentWallpaperToSystem() {
+        if (applyWallpaperJob?.isActive == true) return
+        val prefs = _uiState.value.prefs
+        val option = com.example.ui.theme.WallpaperCatalog.resolve(prefs.wallpaperKey, prefs.themeMode)
+        applyWallpaperJob = viewModelScope.launch {
+            val applied = withContext(Dispatchers.IO) {
+                SystemWallpaperHelper.applyWallpaper(appContext, option)
+            }
+            val msgRes = if (applied) {
+                R.string.wallpaper_applied_toast
+            } else {
+                R.string.wallpaper_apply_failed_toast
+            }
+            Toast.makeText(appContext, appContext.getString(msgRes), Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun setFontStyle(style: com.example.ui.theme.OndaFontStyle) {
         viewModelScope.launch { preferences.setFontStyle(style) }
+    }
+
+    fun setFontFamilyKey(key: String) {
+        viewModelScope.launch { preferences.setFontFamilyKey(key) }
     }
 
     fun setPhysicsPreset(preset: PhysicsPreset) {
@@ -702,6 +755,35 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun setRailOnLeft(onLeft: Boolean) {
         viewModelScope.launch { preferences.setRailOnLeft(onLeft) }
+    }
+
+    fun enterHomeLayoutEdit() {
+        _uiState.update {
+            it.copy(
+                surface = LauncherSurface.HOME,
+                isSettingsOpen = false,
+                isSearchOpen = false,
+                selectedAppForMenu = null,
+                isIslandExpanded = false,
+                isHomeLayoutEditing = true,
+            )
+        }
+    }
+
+    fun exitHomeLayoutEdit() {
+        _uiState.update { it.copy(isHomeLayoutEditing = false) }
+    }
+
+    fun saveHomeLayoutPositions(clockY: Float, appsY: Float) {
+        viewModelScope.launch {
+            preferences.setHomeLayoutPositions(clockY, appsY)
+        }
+    }
+
+    fun resetHomeLayoutPositions() {
+        viewModelScope.launch {
+            preferences.resetHomeLayoutPositions()
+        }
     }
 
     fun toggleIslandExpanded() {
@@ -858,6 +940,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun refreshDefaultLauncherStatus() {
         viewModelScope.launch {
+            val wasDefault = _uiState.value.isDefaultLauncher
             val (isDefault, telemetry) = withContext(Dispatchers.IO) {
                 repository.isDefaultLauncher() to buildTelemetry()
             }
@@ -866,6 +949,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     isDefaultLauncher = isDefault,
                     telemetry = telemetry,
                 )
+            }
+            if (!wasDefault && isDefault) {
+                reloadInstalledAppsDebounced()
             }
         }
     }
@@ -917,6 +1003,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     override fun onCleared() {
+        launcherCallbackSubscription?.close()
+        launcherCallbackSubscription = null
         fuzzySearchJob?.cancel()
         smartSearchJob?.cancel()
         reloadDebounceJob?.cancel()

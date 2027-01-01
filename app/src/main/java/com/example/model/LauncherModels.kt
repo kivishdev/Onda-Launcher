@@ -14,6 +14,7 @@ data class InstalledApp(
     val isHidden: Boolean = false,
     val launchCount: Int = 0,
     val lastLaunchedMs: Long = 0L,
+    val userSerial: Long = 0L,
 )
 
 enum class PhysicsPreset(val index: Int) {
@@ -50,7 +51,9 @@ data class LauncherPrefs(
     val launchCounts: Map<String, Int> = emptyMap(),
     val lastLaunchTimes: Map<String, Long> = emptyMap(),
     val themeMode: OndaThemeMode = OndaThemeMode.OBSIDIAN,
+    val wallpaperKey: String = "obsidian_default",
     val fontStyle: com.example.ui.theme.OndaFontStyle = com.example.ui.theme.OndaFontStyle.SYSTEM,
+    val fontFamilyKey: String = "outfit",
     val physicsPreset: PhysicsPreset = PhysicsPreset.FLUID,
     val showAppIcons: Boolean = true,
     val showWavePreview: Boolean = true,
@@ -58,6 +61,8 @@ data class LauncherPrefs(
     val enableHaptics: Boolean = true,
     val enableDynamicIsland: Boolean = true,
     val railOnLeft: Boolean = false,
+    val homeClockYFraction: Float = 0.04f,
+    val homeAppsYFraction: Float = 1.0f,
     val onboardingSeeded: Boolean = false,
 )
 
