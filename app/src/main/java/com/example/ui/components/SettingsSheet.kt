@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -30,14 +29,16 @@ import androidx.compose.material.icons.outlined.Animation
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.SmartButton
 import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -94,6 +95,7 @@ fun SettingsSheet(
     isDefaultLauncher: Boolean,
     hasNotificationAccess: Boolean,
     systemFonts: List<SystemFontOption>,
+    systemWallpaperPalette: com.example.data.SystemWallpaperPalette = com.example.data.SystemWallpaperPalette(),
     isPreviewMusicActive: Boolean,
     isPreviewCallActive: Boolean,
     onSelectTheme: (OndaThemeMode) -> Unit,
@@ -107,6 +109,7 @@ fun SettingsSheet(
     onToggle24hClock: (Boolean) -> Unit,
     onToggleHaptics: (Boolean) -> Unit,
     onToggleDynamicIsland: (Boolean) -> Unit,
+    onToggleWebSuggestions: (Boolean) -> Unit = {},
     onSelectRailOnLeft: (Boolean) -> Unit,
     onEditHomeLayout: () -> Unit,
     onOpenMediaAccess: () -> Unit,
@@ -135,6 +138,7 @@ fun SettingsSheet(
         WallpaperCatalog.optionsForTheme(prefs.themeMode)
     }
     val activeThemeLabel = when (prefs.themeMode) {
+        OndaThemeMode.SYSTEM -> stringResource(R.string.settings_theme_system)
         OndaThemeMode.OBSIDIAN -> stringResource(R.string.settings_theme_obsidian)
         OndaThemeMode.PAPER -> stringResource(R.string.settings_theme_paper)
         OndaThemeMode.OLED -> stringResource(R.string.settings_theme_oled)
@@ -185,22 +189,16 @@ fun SettingsSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (currentPage != SettingsPage.ROOT) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    IconButton(
+                        onClick = { currentPage = SettingsPage.ROOT },
+                        modifier = Modifier.testTag("settings_back_button"),
                     ) {
-                        IconButton(
-                            onClick = { currentPage = SettingsPage.ROOT },
-                            modifier = Modifier.testTag("settings_back_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.action_back),
-                                tint = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
                 Column(
@@ -224,27 +222,21 @@ fun SettingsSheet(
                     }
                 }
                 if (currentPage == SettingsPage.ROOT) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    IconButton(
+                        onClick = onRefreshApps,
+                        modifier = Modifier.testTag("settings_refresh_apps_button"),
                     ) {
-                        IconButton(
-                            onClick = onRefreshApps,
-                            modifier = Modifier.testTag("settings_refresh_apps_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Refresh,
-                                contentDescription = stringResource(R.string.settings_refresh_cd),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = stringResource(R.string.settings_refresh_cd),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
                     }
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f))
 
             AnimatedContent(
                 targetState = currentPage,
@@ -340,7 +332,15 @@ fun SettingsSheet(
                                         tag = "settings_nav_hidden_apps",
                                         onClick = { currentPage = SettingsPage.HIDDEN_APPS },
                                     )
-                                    SectionCardDivider()
+                                }
+                            }
+
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                SettingsSectionHeader(
+                                    icon = Icons.Outlined.VerifiedUser,
+                                    title = stringResource(R.string.settings_section_permissions),
+                                )
+                                SettingsSectionCard {
                                     ActionRowItem(
                                         icon = if (isDefaultLauncher) Icons.Outlined.CheckCircle else Icons.Outlined.Home,
                                         title = stringResource(
@@ -362,7 +362,39 @@ fun SettingsSheet(
                                         tag = "settings_default_launcher_row",
                                         onClick = onSetDefaultLauncher,
                                     )
+                                    SectionCardDivider()
+                                    ActionRowItem(
+                                        icon = if (hasNotificationAccess) {
+                                            Icons.Outlined.CheckCircle
+                                        } else {
+                                            Icons.Outlined.Notifications
+                                        },
+                                        title = stringResource(
+                                            if (hasNotificationAccess) {
+                                                R.string.settings_notification_access_connected
+                                            } else {
+                                                R.string.settings_media_access_needed
+                                            },
+                                        ),
+                                        subtitle = stringResource(R.string.settings_media_access_desc),
+                                        actionLabel = stringResource(
+                                            if (hasNotificationAccess) {
+                                                R.string.settings_action_connected
+                                            } else {
+                                                R.string.settings_action_manage
+                                            },
+                                        ),
+                                        isPositiveState = hasNotificationAccess,
+                                        tag = "settings_media_access_row",
+                                        onClick = onOpenMediaAccess,
+                                    )
                                 }
+                                Text(
+                                    text = stringResource(R.string.settings_privacy_note),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
                             }
                         }
                     }
@@ -382,9 +414,10 @@ fun SettingsSheet(
                                 )
                                 UnderlineSelectorRow(
                                     options = listOf(
+                                        OndaThemeMode.SYSTEM to stringResource(R.string.settings_theme_system),
                                         OndaThemeMode.OBSIDIAN to stringResource(R.string.settings_theme_obsidian),
                                         OndaThemeMode.PAPER to stringResource(R.string.settings_theme_paper),
-                                        OndaThemeMode.OLED to stringResource(R.string.settings_theme_oled),
+                                        OndaThemeMode.OLED to stringResource(R.string.settings_theme_oled_short),
                                     ),
                                     selected = prefs.themeMode,
                                     tagPrefix = "theme",
@@ -403,30 +436,48 @@ fun SettingsSheet(
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    themeWallpapers.forEach { option ->
-                                        WallpaperThumbnailTile(
-                                            option = option,
-                                            selected = option.key == activeWallpaper.key,
-                                            onClick = { onSelectWallpaper(option.key) },
-                                            modifier = Modifier.weight(1f),
-                                        )
+                                if (prefs.themeMode == OndaThemeMode.SYSTEM) {
+                                    SystemWallpaperPreviewCard(
+                                        palette = systemWallpaperPalette,
+                                        title = stringResource(R.string.settings_wallpaper_system_name),
+                                        subtitle = stringResource(R.string.settings_wallpaper_system_desc),
+                                        statusLabel = stringResource(
+                                            if (systemWallpaperPalette.isLightWallpaper) {
+                                                R.string.settings_wallpaper_system_light
+                                            } else {
+                                                R.string.settings_wallpaper_system_dark
+                                            },
+                                        ),
+                                        badgeLabel = stringResource(R.string.settings_wallpaper_system_badge),
+                                    )
+                                } else {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        themeWallpapers.forEach { option ->
+                                            WallpaperThumbnailTile(
+                                                option = option,
+                                                selected = option.key == activeWallpaper.key,
+                                                onClick = { onSelectWallpaper(option.key) },
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
                                     }
                                 }
                             }
-                            SectionCardDivider()
-                            ActionRowItem(
-                                icon = Icons.Outlined.Wallpaper,
-                                title = stringResource(R.string.settings_apply_wallpaper),
-                                subtitle = stringResource(R.string.settings_apply_wallpaper_desc),
-                                actionLabel = stringResource(R.string.settings_action_apply),
-                                isPositiveState = false,
-                                tag = "settings_apply_wallpaper_row",
-                                onClick = onApplyWallpaper,
-                            )
+                            if (prefs.themeMode != OndaThemeMode.SYSTEM) {
+                                SectionCardDivider()
+                                ActionRowItem(
+                                    icon = Icons.Outlined.Wallpaper,
+                                    title = stringResource(R.string.settings_apply_wallpaper),
+                                    subtitle = stringResource(R.string.settings_apply_wallpaper_desc),
+                                    actionLabel = stringResource(R.string.settings_action_apply),
+                                    isPositiveState = false,
+                                    tag = "settings_apply_wallpaper_row",
+                                    onClick = onApplyWallpaper,
+                                )
+                            }
                         }
                     }
 
@@ -488,10 +539,10 @@ fun SettingsSheet(
                                             colors = SegmentedButtonDefaults.colors(
                                                 activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                                 activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                activeBorderColor = MaterialTheme.colorScheme.primary,
+                                                activeBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
                                                 inactiveContainerColor = Color.Transparent,
                                                 inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                                inactiveBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
                                             ),
                                             modifier = Modifier.testTag("preset_${preset.name.lowercase(Locale.ROOT)}_chip"),
                                         ) {
@@ -528,10 +579,10 @@ fun SettingsSheet(
                                             colors = SegmentedButtonDefaults.colors(
                                                 activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                                 activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                activeBorderColor = MaterialTheme.colorScheme.primary,
+                                                activeBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
                                                 inactiveContainerColor = Color.Transparent,
                                                 inactiveContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                inactiveBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                                inactiveBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
                                             ),
                                             modifier = Modifier.testTag(if (isLeft) "rail_left_chip" else "rail_right_chip"),
                                         ) {
@@ -590,6 +641,15 @@ fun SettingsSheet(
                                 tag = "toggle_haptics",
                                 onCheckedChange = onToggleHaptics,
                             )
+                            SectionCardDivider()
+                            SettingsToggleRow(
+                                icon = Icons.Outlined.Public,
+                                title = stringResource(R.string.settings_web_suggestions),
+                                subtitle = stringResource(R.string.settings_web_suggestions_desc),
+                                checked = prefs.enableWebSuggestions,
+                                tag = "toggle_web_suggestions",
+                                onCheckedChange = onToggleWebSuggestions,
+                            )
                         }
                     }
 
@@ -603,34 +663,6 @@ fun SettingsSheet(
                                 tag = "toggle_dynamic_island",
                                 onCheckedChange = onToggleDynamicIsland,
                             )
-                            if (prefs.enableDynamicIsland) {
-                                SectionCardDivider()
-                                ActionRowItem(
-                                    icon = if (hasNotificationAccess) {
-                                        Icons.Outlined.CheckCircle
-                                    } else {
-                                        Icons.Outlined.MusicNote
-                                    },
-                                    title = stringResource(
-                                        if (hasNotificationAccess) {
-                                            R.string.settings_media_access_connected
-                                        } else {
-                                            R.string.settings_media_access_needed
-                                        },
-                                    ),
-                                    subtitle = stringResource(R.string.settings_media_access_desc),
-                                    actionLabel = stringResource(
-                                        if (hasNotificationAccess) {
-                                            R.string.settings_action_connected
-                                        } else {
-                                            R.string.settings_action_manage
-                                        },
-                                    ),
-                                    isPositiveState = hasNotificationAccess,
-                                    tag = "settings_media_access_row",
-                                    onClick = onOpenMediaAccess,
-                                )
-                            }
                         }
                     }
 

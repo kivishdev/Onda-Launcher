@@ -78,7 +78,7 @@
     <string name="settings_dynamic_island_desc">Show a live pill at the top during calls and music</string>
     <string name="settings_media_access_connected">Call &amp; media access connected</string>
     <string name="settings_media_access_needed">Grant notification access</string>
-    <string name="settings_media_access_desc">Used only for live call status and media controls</string>
+    <string name="settings_media_access_desc">Local in-memory previews (OTP hidden), calls &amp; media</string>
     <string name="cd_dynamic_island">Music player</string>
     <string name="cd_dynamic_island_call">Active call</string>
     <string name="call_incoming_short">Ringing</string>
@@ -129,4 +129,21 @@
     <string name="cd_drag_clock">Drag clock vertically</string>
     <string name="cd_drag_apps">Drag apps list vertically</string>
     <string name="cd_home_star_shortcut">Home favorites</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_oled_short">OLED</string>
+    <string name="settings_wallpaper_system_name">Phone wallpaper</string>
+    <string name="settings_wallpaper_system_desc">Keeps your current wallpaper and adapts Onda’s colors automatically</string>
+    <string name="settings_wallpaper_system_badge">Adaptive</string>
+    <string name="settings_wallpaper_system_live">Live</string>
+    <string name="settings_wallpaper_system_dark">Dark wallpaper detected</string>
+    <string name="settings_wallpaper_system_light">Light wallpaper detected</string>
+    <string name="cd_notification_count">%1$d unread notifications</string>
+    <string name="settings_section_permissions">Permissions</string>
+    <string name="settings_notification_access_connected">Notification access connected</string>
+    <string name="search_section_web">Web search</string>
+    <string name="search_web_google_hint">Search Google</string>
+    <string name="search_open_browser_error">No browser app found</string>
+    <string name="settings_web_suggestions">Web suggestions</string>
+    <string name="settings_web_suggestions_desc">Uses internet only for search autocomplete when enabled</string>
+    <string name="settings_privacy_note">Notifications are processed 100% locally in memory — never saved, logged, or transmitted. Sensitive/OTP alerts are masked. Internet is used only for search autocomplete when Web suggestions is on.</string>
 </resources>

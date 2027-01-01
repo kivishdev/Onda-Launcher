@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
             OndaTheme(
                 themeMode = state.prefs.themeMode,
+                systemPalette = state.systemWallpaperPalette,
                 fontStyle = state.prefs.fontStyle,
                 fontFamilyKey = state.prefs.fontFamilyKey,
             ) {
@@ -66,6 +67,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         viewModel.resetTransientState()
         viewModel.refreshDefaultLauncherStatus()
+        viewModel.refreshSystemWallpaperPalette()
         viewModel.refreshMediaAccess()
         viewModel.refreshTelemetry()
     }
@@ -78,14 +80,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        val isUiHidden = level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
         @Suppress("DEPRECATION")
-        val aggressive = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
-            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND ||
-            level == ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+        val isRunningLow = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL
         @Suppress("DEPRECATION")
-        val shouldTrim = aggressive ||
-            level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN ||
-            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
+        val isBackgroundPressure = level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        val aggressive = isRunningLow || isBackgroundPressure
+        @Suppress("DEPRECATION")
+        val shouldTrim = aggressive || isUiHidden ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE
         if (shouldTrim) {
             viewModel.onTrimMemory(aggressive = aggressive)
         }

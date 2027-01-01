@@ -34,6 +34,7 @@ class LauncherPreferences(private val context: Context) {
         val CLOCK_24H = booleanPreferencesKey("clock_24h")
         val ENABLE_HAPTICS = booleanPreferencesKey("enable_haptics")
         val DYNAMIC_ISLAND = booleanPreferencesKey("enable_dynamic_island")
+        val WEB_SUGGESTIONS = booleanPreferencesKey("enable_web_suggestions")
         val RAIL_ON_LEFT = booleanPreferencesKey("rail_on_left")
         val HOME_CLOCK_Y = floatPreferencesKey("home_clock_y_fraction")
         val HOME_APPS_Y = floatPreferencesKey("home_apps_y_fraction")
@@ -57,9 +58,9 @@ class LauncherPreferences(private val context: Context) {
             hidden = hidden,
             launchCounts = decodeIntMap(p[Keys.LAUNCH_COUNTS]),
             lastLaunchTimes = decodeLongMap(p[Keys.LAST_LAUNCH]),
-            themeMode = OndaThemeMode.fromId(p[Keys.THEME_MODE] ?: OndaThemeMode.OBSIDIAN.id),
+            themeMode = OndaThemeMode.fromId(p[Keys.THEME_MODE] ?: OndaThemeMode.SYSTEM.id),
             wallpaperKey = run {
-                val mode = OndaThemeMode.fromId(p[Keys.THEME_MODE] ?: OndaThemeMode.OBSIDIAN.id)
+                val mode = OndaThemeMode.fromId(p[Keys.THEME_MODE] ?: OndaThemeMode.SYSTEM.id)
                 com.example.ui.theme.WallpaperCatalog.resolve(p[Keys.WALLPAPER_KEY], mode).key
             },
             fontStyle = com.example.ui.theme.OndaFontStyle.fromId(p[Keys.FONT_STYLE] ?: com.example.ui.theme.OndaFontStyle.SYSTEM.id),
@@ -74,6 +75,7 @@ class LauncherPreferences(private val context: Context) {
             use24HourClock = p[Keys.CLOCK_24H] ?: false,
             enableHaptics = p[Keys.ENABLE_HAPTICS] ?: true,
             enableDynamicIsland = p[Keys.DYNAMIC_ISLAND] ?: true,
+            enableWebSuggestions = p[Keys.WEB_SUGGESTIONS] ?: true,
             railOnLeft = p[Keys.RAIL_ON_LEFT] ?: false,
             homeClockYFraction = (p[Keys.HOME_CLOCK_Y] ?: 0.04f).coerceIn(0f, 1f),
             homeAppsYFraction = (p[Keys.HOME_APPS_Y] ?: 1.0f).coerceIn(0f, 1f),
@@ -206,6 +208,10 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun setDynamicIslandEnabled(enable: Boolean) {
         context.ondaDataStore.edit { it[Keys.DYNAMIC_ISLAND] = enable }
+    }
+
+    suspend fun setWebSuggestionsEnabled(enable: Boolean) {
+        context.ondaDataStore.edit { it[Keys.WEB_SUGGESTIONS] = enable }
     }
 
     suspend fun setRailOnLeft(onLeft: Boolean) {

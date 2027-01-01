@@ -32,6 +32,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -69,6 +70,7 @@ import com.example.model.LauncherSurface
 import com.example.ui.components.AlphabetWaveRail
 import com.example.ui.components.AppActionSheet
 import com.example.ui.components.AppLaunchTransitionOverlay
+import com.example.ui.components.LocalAppIconLoader
 import com.example.ui.components.DynamicIslandPill
 import com.example.ui.components.SearchOverlay
 import com.example.ui.components.SettingsSheet
@@ -96,8 +98,12 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
         }
     }
 
-    // Sync system bar icon contrast with Obsidian / OLED / Paper theme mode.
-    val useLightBars = state.prefs.themeMode == OndaThemeMode.PAPER
+    // Sync system bar icon contrast with Obsidian / OLED / Paper / adaptive System wallpaper.
+    val useLightBars = when (state.prefs.themeMode) {
+        OndaThemeMode.PAPER -> true
+        OndaThemeMode.SYSTEM -> state.systemWallpaperPalette.isLightWallpaper
+        OndaThemeMode.OBSIDIAN, OndaThemeMode.OLED -> false
+    }
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
@@ -113,21 +119,33 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
     var rootWidthPx by remember { mutableFloatStateOf(1080f) }
     var rootHeightPx by remember { mutableFloatStateOf(2400f) }
     var rowHeightPx by remember { mutableFloatStateOf(with(density) { accessibleRowHeightDp.toPx() }) }
-    var headerHeightPx by remember { mutableFloatStateOf(with(density) { 74.dp.toPx() }) }
+    var headerHeightPx by remember { mutableFloatStateOf(0f) }
     var railTopPx by remember { mutableFloatStateOf(with(density) { 120.dp.toPx() }) }
     var railBottomPx by remember { mutableFloatStateOf(with(density) { 700.dp.toPx() }) }
     var homeAppsTopInRootPx by remember { mutableFloatStateOf(0f) }
 
     val statusTopPx = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().value * density.density
     val navBottomPx = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().value * density.density
+    val safeAreaHeightPx = (rootHeightPx - statusTopPx - navBottomPx).coerceAtLeast(with(density) { 240.dp.toPx() })
+    val minStartLocalPx = with(density) { 56.dp.toPx() }
+    val minListViewportPx = (safeAreaHeightPx * 0.36f).coerceAtLeast(with(density) { 220.dp.toPx() })
+    val maxStartLocalPx = (safeAreaHeightPx - minListViewportPx).coerceAtLeast(minStartLocalPx)
+    val sharedStartLocalPx = if (homeAppsTopInRootPx > 0f) {
+        (homeAppsTopInRootPx - statusTopPx).coerceIn(minStartLocalPx, maxStartLocalPx)
+    } else {
+        (safeAreaHeightPx * 0.38f).coerceIn(minStartLocalPx, maxStartLocalPx)
+    }
+    val sharedStartRootPx = statusTopPx + sharedStartLocalPx
+    val listViewportHeightPx = (safeAreaHeightPx - sharedStartLocalPx).coerceAtLeast(rowHeightPx)
+    val effectiveHeaderHeightPx = sharedStartLocalPx
 
-    LaunchedEffect(rootWidthPx, rootHeightPx, rowHeightPx, headerHeightPx, statusTopPx, navBottomPx, railTopPx, railBottomPx) {
+    LaunchedEffect(rootWidthPx, rootHeightPx, rowHeightPx, effectiveHeaderHeightPx, statusTopPx, navBottomPx, railTopPx, railBottomPx) {
         viewModel.engine.configureViewport(
             widthPx = rootWidthPx.coerceAtLeast(240f),
             heightPx = rootHeightPx.coerceAtLeast(360f),
             density = density.density,
             rowHeightPx = rowHeightPx.coerceAtLeast(60f),
-            topInsetPx = statusTopPx + headerHeightPx,
+            topInsetPx = statusTopPx + effectiveHeaderHeightPx,
             bottomInsetPx = navBottomPx,
             railTopPx = railTopPx,
             railBottomPx = railBottomPx,
@@ -172,10 +190,14 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
         label = "search_backdrop_blur",
     )
 
+    val isSystemWallpaperActive = state.prefs.themeMode == OndaThemeMode.SYSTEM
+    CompositionLocalProvider(LocalAppIconLoader provides viewModel.iconLoader) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(
+                if (isSystemWallpaperActive) Color.Transparent else MaterialTheme.colorScheme.background,
+            )
             .onGloballyPositioned { coords ->
                 rootWidthPx = coords.size.width.toFloat().coerceAtLeast(1f)
                 rootHeightPx = coords.size.height.toFloat().coerceAtLeast(1f)
@@ -191,10 +213,11 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
         }
 
         Box(modifier = Modifier.fillMaxSize().then(blurModifier)) {
-            // Low-RAM-aware RGB_565 wallpaper backdrop
+            // Low-RAM-aware backdrop: transparent live system wallpaper or curated RGB_565 backdrop
             WallpaperBackdrop(
                 themeMode = state.prefs.themeMode,
                 wallpaperKey = state.prefs.wallpaperKey,
+                systemPalette = state.systemWallpaperPalette,
                 widthPx = rootWidthPx.toInt().coerceAtLeast(360),
                 heightPx = rootHeightPx.toInt().coerceAtLeast(640),
                 isLowRamDevice = state.telemetry.isLowRamDevice,
@@ -246,6 +269,7 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                     LauncherSurface.HOME -> LauncherHomeContent(
                         engine = viewModel.engine,
                         favorites = state.favoriteApps,
+                        allApps = state.visibleApps,
                         totalVisibleApps = state.visibleApps.size,
                         showIcons = state.prefs.showAppIcons,
                         use24HourClock = state.prefs.use24HourClock,
@@ -253,6 +277,7 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                         clockYFraction = state.prefs.homeClockYFraction,
                         appsYFraction = state.prefs.homeAppsYFraction,
                         isLayoutEditing = state.isHomeLayoutEditing,
+                        appNotifications = state.appNotifications,
                         frame = frame,
                         animationTick = tick,
                         onLaunchApp = { app, anchorY -> viewModel.launchWithSpringTransition(app, anchorY) },
@@ -272,9 +297,11 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                         apps = state.visibleApps,
                         showIcons = state.prefs.showAppIcons,
                         railOnLeft = state.prefs.railOnLeft,
+                        appNotifications = state.appNotifications,
                         frame = frame,
                         animationTick = tick,
                         rowHeightDp = accessibleRowHeightDp,
+                        topPaddingPx = sharedStartLocalPx,
                         onLaunchApp = { app, anchorY -> viewModel.launchWithSpringTransition(app, anchorY) },
                         onLongPressApp = viewModel::openAppMenu,
                         onBackHome = { viewModel.openSurface(LauncherSurface.HOME) },
@@ -283,23 +310,43 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                             rowHeightPx = rh
                             headerHeightPx = hh
                         },
+                        onVisiblePackagesChanged = viewModel::onVisiblePackagesChanged,
+                        onPrefetchIcons = viewModel::prefetchVisibleIcons,
                     )
                 }
             }
 
             if (!state.isSearchOpen && !state.isHomeLayoutEditing) {
+                val maxListScrollPx = ((state.visibleApps.size * rowHeightPx) - listViewportHeightPx + rowHeightPx * 0.5f)
+                    .coerceAtLeast(0f)
+                val syncedListBucket = remember(state.visibleApps, frame.scrollY, rowHeightPx, listViewportHeightPx, maxListScrollPx) {
+                    if (state.visibleApps.isEmpty() || rowHeightPx <= 1f) {
+                        0
+                    } else {
+                        val progress = if (maxListScrollPx > 1f) (frame.scrollY / maxListScrollPx).coerceIn(0f, 1f) else 0f
+                        val focusOffsetInViewport = progress * (listViewportHeightPx - rowHeightPx).coerceAtLeast(0f)
+                        val focusRowIdx = ((frame.scrollY + focusOffsetInViewport) / rowHeightPx)
+                            .toInt()
+                            .coerceIn(0, state.visibleApps.lastIndex)
+                        state.visibleApps[focusRowIdx].bucketIndex
+                    }
+                }
                 AlphabetWaveRail(
                     engine = viewModel.engine,
+                    apps = state.visibleApps,
                     bucketCounts = state.bucketCounts,
                     animationTick = tick,
-                    activeBucket = frame.activeBucket,
+                    activeBucket = if (state.activeRailTouch) frame.activeBucket else syncedListBucket,
                     waveProgress = frame.waveProgress,
                     waveFocusY = frame.waveFocusY,
                     showWavePreview = state.prefs.showWavePreview,
                     enableHaptics = state.prefs.enableHaptics,
                     railOnLeft = state.prefs.railOnLeft,
                     isOnHome = state.surface == LauncherSurface.HOME,
-                    preferredTopRootPx = homeAppsTopInRootPx,
+                    preferredTopRootPx = if (homeAppsTopInRootPx > 0f) homeAppsTopInRootPx else sharedStartRootPx,
+                    rowHeightPx = rowHeightPx,
+                    viewportTopRootPx = sharedStartRootPx,
+                    viewportHeightPx = listViewportHeightPx,
                     onRailBoundsChanged = { top, bottom ->
                         railTopPx = top
                         railBottomPx = bottom
@@ -325,8 +372,8 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                         .statusBarsPadding()
                         .navigationBarsPadding()
                         .padding(
-                            top = 60.dp,
-                            bottom = 26.dp,
+                            top = 12.dp,
+                            bottom = 12.dp,
                             start = if (state.prefs.railOnLeft) 2.dp else 0.dp,
                             end = if (state.prefs.railOnLeft) 0.dp else 2.dp,
                         ),
@@ -356,6 +403,8 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
             visible = state.isSearchOpen,
             query = state.searchQuery,
             searchResults = state.searchResults,
+            webSuggestions = state.webSuggestions,
+            showWebSuggestions = state.showWebSuggestions,
             showAppIcons = state.prefs.showAppIcons,
             smartResult = state.smartResult,
             isSmartSearching = state.isSmartSearching,
@@ -364,6 +413,7 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
             onQueryChanged = viewModel::onQueryChanged,
             onLaunchApp = { app -> viewModel.launchWithSpringTransition(app, rootHeightPx * 0.5f) },
             onLongPressApp = viewModel::openAppMenu,
+            onOpenWebSearch = viewModel::openWebSearch,
             onOpenCalculator = viewModel::openCalculator,
             onOpenCalendarAtDate = viewModel::openCalendarAtDate,
             onDismiss = viewModel::closeSearch,
@@ -393,6 +443,7 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                 isDefaultLauncher = state.isDefaultLauncher,
                 hasNotificationAccess = state.hasNotificationAccess,
                 systemFonts = state.availableSystemFonts,
+                systemWallpaperPalette = state.systemWallpaperPalette,
                 isPreviewMusicActive = state.previewTrack != null,
                 isPreviewCallActive = state.previewCall != null,
                 onSelectTheme = viewModel::setThemeMode,
@@ -406,6 +457,7 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                 onToggle24hClock = viewModel::set24HourClock,
                 onToggleHaptics = viewModel::setEnableHaptics,
                 onToggleDynamicIsland = viewModel::setDynamicIslandEnabled,
+                onToggleWebSuggestions = viewModel::setWebSuggestionsEnabled,
                 onSelectRailOnLeft = viewModel::setRailOnLeft,
                 onEditHomeLayout = viewModel::enterHomeLayoutEdit,
                 onOpenMediaAccess = viewModel::openNotificationListenerSettings,
@@ -426,12 +478,14 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
             )
         }
     }
+    }
 }
 
 @Composable
 private fun WallpaperBackdrop(
     themeMode: OndaThemeMode,
     wallpaperKey: String,
+    systemPalette: com.example.data.SystemWallpaperPalette,
     widthPx: Int,
     heightPx: Int,
     isLowRamDevice: Boolean,
@@ -445,6 +499,35 @@ private fun WallpaperBackdrop(
     val targetH = (heightPx * decodeScale).toInt().coerceIn(640, 2200)
 
     when {
+        option.isSystemWallpaper -> {
+            // Live system wallpaper shines right through the transparent window.
+            // Add only a whisper-subtle adaptive scrim for crisp text & icon readability.
+            val scrimBrush = remember(systemPalette.isLightWallpaper) {
+                if (systemPalette.isLightWallpaper) {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.24f),
+                            Color.White.copy(alpha = 0.14f),
+                            Color.White.copy(alpha = 0.30f),
+                        ),
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = 0.34f),
+                            Color.Black.copy(alpha = 0.18f),
+                            Color.Black.copy(alpha = 0.44f),
+                        ),
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(scrimBrush),
+            )
+        }
+
         option.isSolidBlack -> {
             Box(
                 modifier = Modifier

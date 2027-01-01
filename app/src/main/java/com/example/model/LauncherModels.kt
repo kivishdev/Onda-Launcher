@@ -8,14 +8,16 @@ data class InstalledApp(
     val label: String,
     val packageName: String,
     val activityName: String,
-    val icon: ImageBitmap?,
+    val icon: ImageBitmap? = null,
     val bucketIndex: Int,
     val isFavorite: Boolean = false,
     val isHidden: Boolean = false,
     val launchCount: Int = 0,
     val lastLaunchedMs: Long = 0L,
     val userSerial: Long = 0L,
-)
+) {
+    val iconKey: String get() = "$userSerial:$packageName/$activityName"
+}
 
 enum class PhysicsPreset(val index: Int) {
     FLUID(0),
@@ -50,8 +52,8 @@ data class LauncherPrefs(
     val hidden: Set<String> = emptySet(),
     val launchCounts: Map<String, Int> = emptyMap(),
     val lastLaunchTimes: Map<String, Long> = emptyMap(),
-    val themeMode: OndaThemeMode = OndaThemeMode.OBSIDIAN,
-    val wallpaperKey: String = "obsidian_default",
+    val themeMode: OndaThemeMode = OndaThemeMode.SYSTEM,
+    val wallpaperKey: String = "system_wallpaper",
     val fontStyle: com.example.ui.theme.OndaFontStyle = com.example.ui.theme.OndaFontStyle.SYSTEM,
     val fontFamilyKey: String = "outfit",
     val physicsPreset: PhysicsPreset = PhysicsPreset.FLUID,
@@ -60,6 +62,7 @@ data class LauncherPrefs(
     val use24HourClock: Boolean = false,
     val enableHaptics: Boolean = true,
     val enableDynamicIsland: Boolean = true,
+    val enableWebSuggestions: Boolean = true,
     val railOnLeft: Boolean = false,
     val homeClockYFraction: Float = 0.04f,
     val homeAppsYFraction: Float = 1.0f,
@@ -102,3 +105,12 @@ data class CallIslandState(
     val startElapsedMs: Long,
     val canEndCall: Boolean,
 )
+
+data class AppNotificationPreview(
+    val packageName: String,
+    val title: String,
+    val text: String,
+    val count: Int,
+    val latestWhenMs: Long,
+)
+

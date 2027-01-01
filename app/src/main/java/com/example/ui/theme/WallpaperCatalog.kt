@@ -14,16 +14,29 @@ data class WallpaperOption(
     val scrimBottom: Long? = null,
     val solidTint: Long? = null,
     val isSolidBlack: Boolean = false,
+    val isSystemWallpaper: Boolean = false,
 )
 
 /**
- * Curated wallpaper collection grouped across Obsidian (dark), Paper (light/white),
- * and Pure Black (OLED) themes. Procedural gradients add zero drawable APK size
- * and zero decoded bitmap RAM inside the launcher.
+ * Curated wallpaper collection grouped across System (live phone wallpaper),
+ * Obsidian (dark), Paper (light/white), and Pure Black (OLED) themes.
+ * Procedural gradients and System mode add zero drawable APK size and zero bitmap RAM.
  */
 object WallpaperCatalog {
 
+    const val SYSTEM_KEY = "system_wallpaper"
+
+    val systemOption = WallpaperOption(
+        key = SYSTEM_KEY,
+        displayName = "Phone wallpaper",
+        themeMode = OndaThemeMode.SYSTEM,
+        isSystemWallpaper = true,
+    )
+
     val all: List<WallpaperOption> = listOf(
+        // System (keeps user's existing wallpaper untouched)
+        systemOption,
+
         // Obsidian (Dark)
         WallpaperOption(
             key = "obsidian_default",
@@ -98,7 +111,7 @@ object WallpaperCatalog {
         all.filter { it.themeMode == mode }
 
     fun defaultForTheme(mode: OndaThemeMode): WallpaperOption =
-        all.first { it.themeMode == mode }
+        all.firstOrNull { it.themeMode == mode } ?: systemOption
 
     fun resolve(key: String?, themeMode: OndaThemeMode): WallpaperOption {
         val exact = all.firstOrNull { it.key == key && it.themeMode == themeMode }

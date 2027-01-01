@@ -5,9 +5,11 @@ import android.content.Intent
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.imageLoader
@@ -18,9 +20,13 @@ import com.example.data.MediaSessionObserver
 import com.example.data.OndaMediaListenerService
 import com.example.data.SmartSearchEngine
 import com.example.data.SmartSearchResult
+import com.example.data.SystemWallpaperColorsHelper
 import com.example.data.SystemWallpaperHelper
+import com.example.data.SystemWallpaperPalette
+import com.example.data.WebSuggestHelper
 import com.example.engine.OndaEngineSession
 import com.example.engine.OndaNativeBridge
+import com.example.model.AppNotificationPreview
 import com.example.model.CallIslandState
 import com.example.model.EngineTelemetry
 import com.example.model.FrameSnapshot
@@ -29,6 +35,7 @@ import com.example.model.LauncherPrefs
 import com.example.model.LauncherSurface
 import com.example.model.MediaTrackState
 import com.example.model.PhysicsPreset
+import com.example.ui.components.AppIconLoader
 import com.example.ui.theme.OndaThemeMode
 import com.example.ui.theme.SystemFontCatalog
 import com.example.ui.theme.SystemFontOption
@@ -50,6 +57,8 @@ data class LauncherUiState(
     val favoriteApps: List<InstalledApp> = emptyList(),
     val hiddenApps: List<InstalledApp> = emptyList(),
     val searchResults: List<InstalledApp> = emptyList(),
+    val webSuggestions: List<String> = emptyList(),
+    val showWebSuggestions: Boolean = false,
     val smartResult: SmartSearchResult? = null,
     val isSmartSearching: Boolean = false,
     val calculatorApp: InstalledApp? = null,
@@ -73,6 +82,8 @@ data class LauncherUiState(
     val isIslandExpanded: Boolean = false,
     val isHomeLayoutEditing: Boolean = false,
     val availableSystemFonts: List<SystemFontOption> = SystemFontCatalog.baselineFonts(),
+    val systemWallpaperPalette: SystemWallpaperPalette = SystemWallpaperPalette(),
+    val appNotifications: Map<String, AppNotificationPreview> = emptyMap(),
 )
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -97,14 +108,30 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     var frameTick by mutableLongStateOf(0L)
         private set
 
+    private var iconCacheEpoch by mutableIntStateOf(0)
+    private var iconTrimEpoch by mutableIntStateOf(0)
+
+    /** Lazy two-tier icon loader shared via LocalAppIconLoader without holding strong refs in lists. */
+    val iconLoader: AppIconLoader = object : AppIconLoader {
+        override val cacheEpoch: Int get() = iconCacheEpoch
+        override val trimEpoch: Int get() = iconTrimEpoch
+        override fun peek(app: InstalledApp): ImageBitmap? = repository.peekIcon(app)
+        override suspend fun load(app: InstalledApp, isPinned: Boolean): ImageBitmap? =
+            repository.loadIcon(app, isPinned = isPinned)
+    }
+
     private var appById: Map<Int, InstalledApp> = emptyMap()
     private var loadedBaseApps: List<InstalledApp> = emptyList()
     private var hasIndexedOnce = false
     private var needsIconHydration = false
+    private var pinnedPreloadJob: Job? = null
+    private var iconPrefetchJob: Job? = null
     private var fuzzySearchJob: Job? = null
     private var smartSearchJob: Job? = null
+    private var webSuggestJob: Job? = null
     private var reloadDebounceJob: Job? = null
     private var launcherCallbackSubscription: AutoCloseable? = null
+    private var wallpaperColorsSubscription: AutoCloseable? = null
 
     private val _needsFramePulse = MutableStateFlow(0L)
     val needsFramePulse: StateFlow<Long> = _needsFramePulse.asStateFlow()
@@ -113,6 +140,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         // On 2 GB RAM devices, defer ML Kit initialization until the user actually opens Search.
         if (!repository.isLowRamDevice) {
             smartEngine.warmupModel()
+        }
+        viewModelScope.launch {
+            val palette = withContext(Dispatchers.IO) {
+                SystemWallpaperColorsHelper.readPalette(appContext)
+            }
+            withContext(Dispatchers.Main) {
+                _uiState.update { it.copy(systemWallpaperPalette = palette) }
+            }
+        }
+        wallpaperColorsSubscription = SystemWallpaperColorsHelper.registerListener(appContext) { palette ->
+            _uiState.update { it.copy(systemWallpaperPalette = palette) }
         }
         launcherCallbackSubscription = repository.registerLauncherCallback {
             reloadInstalledAppsDebounced()
@@ -148,6 +186,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
         }
         viewModelScope.launch {
+            OndaMediaListenerService.appNotifications.collect { previews ->
+                _uiState.update { state ->
+                    state.copy(
+                        appNotifications = if (state.hasNotificationAccess) previews else emptyMap(),
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
             preferences.prefsFlow.collectLatest { prefs ->
                 engine.setPhysicsPreset(prefs.physicsPreset)
                 syncMediaObserver(prefs.enableDynamicIsland)
@@ -161,18 +208,25 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     private fun syncMediaObserver(enabled: Boolean) {
-        val granted = mediaObserver.hasNotificationAccess()
-        _uiState.update {
-            it.copy(
-                hasNotificationAccess = granted,
-                activeCall = if (enabled && granted) OndaMediaListenerService.callState.value else null,
-                isIslandExpanded = if (!enabled || !granted) false else it.isIslandExpanded,
-            )
-        }
-        if (enabled && granted) {
-            mediaObserver.start()
-        } else {
-            mediaObserver.stop()
+        viewModelScope.launch {
+            val granted = withContext(Dispatchers.IO) {
+                mediaObserver.hasNotificationAccess()
+            }
+            withContext(Dispatchers.Main) {
+                _uiState.update {
+                    it.copy(
+                        hasNotificationAccess = granted,
+                        activeCall = if (enabled && granted) OndaMediaListenerService.callState.value else null,
+                        appNotifications = if (granted) OndaMediaListenerService.appNotifications.value else emptyMap(),
+                        isIslandExpanded = if (!enabled || !granted) false else it.isIslandExpanded,
+                    )
+                }
+                if (enabled && granted) {
+                    mediaObserver.start()
+                } else {
+                    mediaObserver.stop()
+                }
+            }
         }
     }
 
@@ -202,31 +256,18 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     /** Responds to Android OS memory pressure signals so LMK doesn't kill the launcher. */
     fun onTrimMemory(aggressive: Boolean) {
+        iconPrefetchJob?.cancel()
         repository.trimMemory(aggressive = aggressive)
         engine.trimBuffers()
         // Always release Dynamic Island album art when backgrounded (TRIM_MEMORY_UI_HIDDEN) or under pressure.
         mediaObserver.releaseArtworkMemory()
         if (aggressive) {
+            pinnedPreloadJob?.cancel()
+            WebSuggestHelper.trimMemory()
             runCatching { appContext.imageLoader.memoryCache?.clear() }
-            // Drop strong ImageBitmap refs from in-memory lists so evicted LruCache bitmaps are GC-eligible.
-            if (loadedBaseApps.any { it.icon != null }) {
-                loadedBaseApps = loadedBaseApps.map { it.copy(icon = null) }
-                appById = appById.mapValues { (_, app) -> app.copy(icon = null) }
-                cachedClockApp = cachedClockApp?.copy(icon = null)
-                needsIconHydration = true
-                _uiState.update { state ->
-                    state.copy(
-                        allApps = state.allApps.map { it.copy(icon = null) },
-                        visibleApps = state.visibleApps.map { it.copy(icon = null) },
-                        favoriteApps = state.favoriteApps.map { it.copy(icon = null) },
-                        hiddenApps = state.hiddenApps.map { it.copy(icon = null) },
-                        searchResults = emptyList(),
-                        calculatorApp = state.calculatorApp?.copy(icon = null),
-                        calendarApp = state.calendarApp?.copy(icon = null),
-                        activeRailTouch = false,
-                    )
-                }
-            }
+            needsIconHydration = true
+            iconTrimEpoch++
+            _uiState.update { it.copy(searchResults = emptyList(), activeRailTouch = false) }
         } else if (!_uiState.value.isSearchOpen) {
             _uiState.update { it.copy(searchResults = emptyList(), activeRailTouch = false) }
         }
@@ -235,7 +276,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    /** Clears transient launch/touch state and re-hydrates icons if evicted under memory pressure. */
+    /** Clears transient launch/touch state and re-hydrates ONLY pinned icons if evicted under low RAM. */
     fun resetTransientState() {
         val hadActiveTouch = _uiState.value.activeRailTouch
         if (_uiState.value.isIslandExpanded || hadActiveTouch) {
@@ -248,10 +289,33 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
         if (needsIconHydration && hasIndexedOnce) {
             needsIconHydration = false
-            reloadInstalledApps()
+            schedulePinnedIconPreload(_uiState.value.favoriteApps)
         }
         if (_uiState.value.prefs.enableDynamicIsland && _uiState.value.hasNotificationAccess) {
             mediaObserver.refreshArtworkIfPlaying()
+        }
+    }
+
+    private fun schedulePinnedIconPreload(pinnedApps: List<InstalledApp>) {
+        if (pinnedApps.isEmpty()) return
+        pinnedPreloadJob?.cancel()
+        pinnedPreloadJob = viewModelScope.launch {
+            val loadedAny = repository.preloadPinnedIcons(pinnedApps)
+            if (loadedAny) {
+                iconCacheEpoch++
+            }
+        }
+    }
+
+    /** Lazily warms a visible + buffer slice of All Apps rows; cancels stale work during fast flings. */
+    fun prefetchVisibleIcons(apps: List<InstalledApp>) {
+        if (apps.isEmpty() || !_uiState.value.prefs.showAppIcons) return
+        iconPrefetchJob?.cancel()
+        iconPrefetchJob = viewModelScope.launch {
+            val loadedAny = repository.prefetchIcons(apps)
+            if (loadedAny) {
+                iconCacheEpoch++
+            }
         }
     }
 
@@ -472,6 +536,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         appById = prepared.appMap
         cachedClockApp = prepared.clockApp
         hasIndexedOnce = true
+        if (_uiState.value.surface == LauncherSurface.HOME) {
+            OndaMediaListenerService.updateViewportWatch(
+                isOnHome = true,
+                packages = prepared.favoriteApps.mapTo(HashSet()) { it.packageName },
+            )
+        }
         _uiState.update {
             it.copy(
                 isLoading = false,
@@ -487,6 +557,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 telemetry = prepared.telemetry,
                 isDefaultLauncher = prepared.isDefaultLauncher,
             )
+        }
+        if (prepared.effectivePrefs.showAppIcons) {
+            // Warm ONLY the 6-12 pinned Home apps; the rest stay untouched until scrolled into view.
+            schedulePinnedIconPreload(prepared.favoriteApps)
         }
         requestFrame()
     }
@@ -537,21 +611,31 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun onQueryChanged(rawQuery: String) {
         val query = rawQuery.take(SmartSearchEngine.MAX_QUERY_LENGTH)
+        val normalized = WebSuggestHelper.normalizeQuery(query)
         val instantMath = SmartSearchEngine.evaluateCalculation(query)
         val shouldRunSmart = query.length >= 3 && instantMath == null
+        val shouldFetchWeb = _uiState.value.prefs.enableWebSuggestions && normalized.length >= 2
+        val online = shouldFetchWeb && WebSuggestHelper.isNetworkAvailable(appContext)
+        val cachedWeb = if (online) WebSuggestHelper.getCachedSuggestions(normalized) else null
         _uiState.update {
             it.copy(
                 searchQuery = query,
+                webSuggestions = when {
+                    !online -> emptyList()
+                    cachedWeb != null -> cachedWeb
+                    else -> it.webSuggestions
+                },
+                showWebSuggestions = online,
                 smartResult = if (query.isBlank()) null else instantMath,
                 isSmartSearching = shouldRunSmart,
             )
         }
-        scheduleFuzzySearch(query, debounceMs = if (query.isBlank()) 0L else 40L)
+        scheduleFuzzySearch(query, debounceMs = if (query.isBlank()) 0L else 180L)
         smartSearchJob?.cancel()
         if (shouldRunSmart) {
             smartSearchJob = viewModelScope.launch {
                 // Debounce ML Kit NLP calls so rapid typing stays silky on budget CPUs.
-                delay(120L)
+                delay(260L)
                 val evaluated = smartEngine.evaluate(query)
                 if (_uiState.value.searchQuery == query) {
                     _uiState.update {
@@ -562,6 +646,34 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             }
+        }
+        webSuggestJob?.cancel()
+        if (online && cachedWeb == null) {
+            webSuggestJob = viewModelScope.launch {
+                delay(220L)
+                val result = withContext(Dispatchers.IO) {
+                    WebSuggestHelper.fetchSuggestions(appContext, normalized)
+                }
+                withContext(Dispatchers.Main) {
+                    if (_uiState.value.searchQuery == query) {
+                        _uiState.update {
+                            it.copy(
+                                showWebSuggestions = result.isOnline,
+                                webSuggestions = if (result.isOnline) result.suggestions else emptyList(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun openWebSearch(rawQuery: String) {
+        val trimmed = rawQuery.trim()
+        if (trimmed.isEmpty()) return
+        closeSearch()
+        if (!WebSuggestHelper.openGoogleSearch(appContext, trimmed)) {
+            Toast.makeText(appContext, appContext.getString(R.string.search_open_browser_error), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -593,11 +705,37 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun openSurface(surface: LauncherSurface) {
-        _uiState.update { it.copy(surface = surface) }
+        val state = _uiState.value
+        if (surface == LauncherSurface.HOME) {
+            OndaMediaListenerService.updateViewportWatch(
+                isOnHome = true,
+                packages = state.favoriteApps.mapTo(HashSet()) { it.packageName },
+            )
+        } else {
+            OndaMediaListenerService.updateViewportWatch(
+                isOnHome = false,
+                packages = emptySet(),
+            )
+        }
+        _uiState.update {
+            it.copy(
+                surface = surface,
+                appNotifications = if (it.hasNotificationAccess) OndaMediaListenerService.getSnapshot() else emptyMap(),
+            )
+        }
         if (surface == LauncherSurface.ALL_APPS) {
             engine.snapScroll(0f)
         }
         requestFrame()
+    }
+
+    fun onVisiblePackagesChanged(packages: Set<String>) {
+        if (_uiState.value.surface == LauncherSurface.ALL_APPS) {
+            OndaMediaListenerService.updateViewportWatch(
+                isOnHome = false,
+                packages = packages,
+            )
+        }
     }
 
     private fun scheduleFuzzySearch(query: String, debounceMs: Long) {
@@ -607,8 +745,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         fuzzySearchJob = viewModelScope.launch(Dispatchers.Default) {
             if (debounceMs > 0L) delay(debounceMs)
             val ranked = runSearch(query, visibleSnapshot, mapSnapshot)
-            if (_uiState.value.searchQuery == query) {
-                _uiState.update { it.copy(searchResults = ranked) }
+            withContext(Dispatchers.Main) {
+                if (_uiState.value.searchQuery == query) {
+                    _uiState.update { it.copy(searchResults = ranked) }
+                }
             }
         }
     }
@@ -629,11 +769,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun closeSearch() {
         fuzzySearchJob?.cancel()
         smartSearchJob?.cancel()
+        webSuggestJob?.cancel()
         engine.setSearchOpen(false)
         _uiState.update {
             it.copy(
                 isSearchOpen = false,
                 searchQuery = "",
+                webSuggestions = emptyList(),
+                showWebSuggestions = false,
                 smartResult = null,
                 isSmartSearching = false,
             )
@@ -698,13 +841,26 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { preferences.setWallpaperKey(key) }
     }
 
+    fun refreshSystemWallpaperPalette() {
+        viewModelScope.launch {
+            val palette = withContext(Dispatchers.IO) {
+                SystemWallpaperColorsHelper.readPalette(appContext)
+            }
+            _uiState.update { it.copy(systemWallpaperPalette = palette) }
+        }
+    }
+
     fun applyCurrentWallpaperToSystem() {
         if (applyWallpaperJob?.isActive == true) return
         val prefs = _uiState.value.prefs
         val option = com.example.ui.theme.WallpaperCatalog.resolve(prefs.wallpaperKey, prefs.themeMode)
+        if (option.isSystemWallpaper) return
         applyWallpaperJob = viewModelScope.launch {
             val applied = withContext(Dispatchers.IO) {
                 SystemWallpaperHelper.applyWallpaper(appContext, option)
+            }
+            if (applied) {
+                refreshSystemWallpaperPalette()
             }
             val msgRes = if (applied) {
                 R.string.wallpaper_applied_toast
@@ -751,6 +907,14 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             _uiState.update { it.copy(previewTrack = null, previewCall = null, isIslandExpanded = false) }
         }
         viewModelScope.launch { preferences.setDynamicIslandEnabled(enable) }
+    }
+
+    fun setWebSuggestionsEnabled(enable: Boolean) {
+        if (!enable) {
+            webSuggestJob?.cancel()
+            _uiState.update { it.copy(webSuggestions = emptyList(), showWebSuggestions = false) }
+        }
+        viewModelScope.launch { preferences.setWebSuggestionsEnabled(enable) }
     }
 
     fun setRailOnLeft(onLeft: Boolean) {
@@ -941,17 +1105,22 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun refreshDefaultLauncherStatus() {
         viewModelScope.launch {
             val wasDefault = _uiState.value.isDefaultLauncher
-            val (isDefault, telemetry) = withContext(Dispatchers.IO) {
-                repository.isDefaultLauncher() to buildTelemetry()
+            val isDefault = withContext(Dispatchers.IO) {
+                repository.isDefaultLauncher()
             }
-            _uiState.update {
-                it.copy(
-                    isDefaultLauncher = isDefault,
-                    telemetry = telemetry,
-                )
+            val telemetry = withContext(Dispatchers.Default) {
+                buildTelemetry()
             }
-            if (!wasDefault && isDefault) {
-                reloadInstalledAppsDebounced()
+            withContext(Dispatchers.Main) {
+                _uiState.update {
+                    it.copy(
+                        isDefaultLauncher = isDefault,
+                        telemetry = telemetry,
+                    )
+                }
+                if (!wasDefault && isDefault) {
+                    reloadInstalledAppsDebounced()
+                }
             }
         }
     }
@@ -976,6 +1145,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun launchWithSpringTransition(app: InstalledApp, anchorY: Float) {
         val now = System.currentTimeMillis()
+        fuzzySearchJob?.cancel()
+        smartSearchJob?.cancel()
+        webSuggestJob?.cancel()
         engine.recordLaunch(app.packageName, now)
         _uiState.update {
             it.copy(
@@ -983,6 +1155,8 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isSearchOpen = false,
                 selectedAppForMenu = null,
                 searchQuery = "",
+                webSuggestions = emptyList(),
+                showWebSuggestions = false,
                 smartResult = null,
             )
         }
@@ -1005,8 +1179,13 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     override fun onCleared() {
         launcherCallbackSubscription?.close()
         launcherCallbackSubscription = null
+        wallpaperColorsSubscription?.close()
+        wallpaperColorsSubscription = null
+        pinnedPreloadJob?.cancel()
+        iconPrefetchJob?.cancel()
         fuzzySearchJob?.cancel()
         smartSearchJob?.cancel()
+        webSuggestJob?.cancel()
         reloadDebounceJob?.cancel()
         mediaObserver.stop()
         smartEngine.close()

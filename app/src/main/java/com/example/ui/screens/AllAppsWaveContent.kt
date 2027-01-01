@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.engine.OndaEngineSession
 import com.example.engine.OndaNativeBridge
+import com.example.model.AppNotificationPreview
 import com.example.model.FrameSnapshot
 import com.example.model.InstalledApp
 import com.example.ui.components.AppRowItem
@@ -59,14 +60,18 @@ fun AllAppsWaveContent(
     apps: List<InstalledApp>,
     showIcons: Boolean,
     railOnLeft: Boolean = false,
+    appNotifications: Map<String, AppNotificationPreview> = emptyMap(),
     frame: FrameSnapshot,
     animationTick: Long,
     rowHeightDp: Dp = 56.dp,
+    topPaddingPx: Float = -1f,
     onLaunchApp: (InstalledApp, Float) -> Unit,
     onLongPressApp: (InstalledApp) -> Unit,
     onBackHome: () -> Unit,
     onRequestFrame: () -> Unit,
     onRowHeightMeasured: (rowHeightPx: Float, headerPx: Float) -> Unit,
+    onVisiblePackagesChanged: (Set<String>) -> Unit = {},
+    onPrefetchIcons: (List<InstalledApp>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     BackHandler(onBack = onBackHome)
@@ -74,7 +79,6 @@ fun AllAppsWaveContent(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val rowHeightPx = with(density) { rowHeightDp.toPx() }
-    val topBreathingPx = with(density) { 28.dp.toPx() }
     val pullHomeTriggerPx = with(density) { 64.dp.toPx() }
     val quickFlickDistPx = with(density) { 36.dp.toPx() }
 
@@ -83,28 +87,36 @@ fun AllAppsWaveContent(
     val currentOnBackHome by rememberUpdatedState(onBackHome)
     val currentOnRequestFrame by rememberUpdatedState(onRequestFrame)
 
-    LaunchedEffect(rowHeightPx, topBreathingPx) {
-        onRowHeightMeasured(rowHeightPx, topBreathingPx)
-    }
-
     val transforms = remember(animationTick, apps.size, frame.scrollY, frame.waveProgress, frame.appOpenProgress) {
         engine.computeAppLayouts(apps.size, OndaNativeBridge.MODE_ALL_APPS)
     }
 
-    val screenHeightDp = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
-    val calmTopPaddingDp = (screenHeightDp * 0.35f).coerceAtLeast(180f).dp
-
-    // Simple, uncluttered app list viewport anchored in the lower half for calm one-handed browsing.
+    // Outer container measures true available height dynamically (supports foldables/split-screen).
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(
-                start = if (railOnLeft) 64.dp else 28.dp,
-                end = if (railOnLeft) 28.dp else 64.dp,
-                top = calmTopPaddingDp,
-            )
-            .clipToBounds()
-            .testTag("all_apps_wave_viewport")
+        modifier = modifier.fillMaxSize(),
+    ) {
+        val calmTopPaddingDp = if (topPaddingPx >= 0f) {
+            with(density) { topPaddingPx.toDp() }
+        } else {
+            (maxHeight * 0.35f).coerceAtLeast(180.dp)
+        }
+        val calmTopPaddingPx = with(density) { calmTopPaddingDp.toPx() }
+
+        LaunchedEffect(rowHeightPx, calmTopPaddingPx) {
+            onRowHeightMeasured(rowHeightPx, calmTopPaddingPx)
+        }
+
+        // Simple, uncluttered app list viewport anchored in the lower half for calm one-handed browsing.
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = if (railOnLeft) 64.dp else 28.dp,
+                    end = if (railOnLeft) 28.dp else 64.dp,
+                    top = calmTopPaddingDp,
+                )
+                .clipToBounds()
+                .testTag("all_apps_wave_viewport")
             .pointerInput(apps.size) {
                 val slop = viewConfiguration.touchSlop
                 awaitEachGesture {
@@ -184,6 +196,20 @@ fun AllAppsWaveContent(
             val visibleCount = (viewportHeightPx / rowHeightPx).toInt() + 5
             val lastVisible = (firstVisible + visibleCount).coerceAtMost(apps.lastIndex)
 
+            LaunchedEffect(firstVisible, lastVisible, apps, showIcons) {
+                val visiblePkgs = HashSet<String>((lastVisible - firstVisible + 1).coerceAtLeast(1))
+                for (idx in firstVisible..lastVisible) {
+                    visiblePkgs.add(apps[idx].packageName)
+                }
+                onVisiblePackagesChanged(visiblePkgs)
+
+                if (showIcons) {
+                    val bufferStart = (firstVisible - 5).coerceAtLeast(0)
+                    val bufferEnd = (lastVisible + 5).coerceAtMost(apps.lastIndex)
+                    onPrefetchIcons(apps.subList(bufferStart, bufferEnd + 1))
+                }
+            }
+
             for (i in firstVisible..lastVisible) {
                 val app = apps[i]
                 key(app.id) {
@@ -197,6 +223,8 @@ fun AllAppsWaveContent(
                     val scale = if (hasTransform) transforms[base + 2].coerceIn(0.82f, 1.18f) else 1f
                     val alpha = if (hasTransform) transforms[base + 3].coerceIn(0f, 1f) else 1f
                     val rowY = i * rowHeightPx - frame.scrollY + yPush
+                    val liveNotification = appNotifications[app.packageName]
+                        ?: com.example.data.OndaMediaListenerService.getPreview(app.packageName)
 
                     Box(
                         modifier = Modifier
@@ -215,12 +243,14 @@ fun AllAppsWaveContent(
                             showIcon = showIcons,
                             showFavoriteDot = true,
                             sectionBadge = sectionBadge,
+                            notification = liveNotification,
                             onLaunch = { anchorY -> onLaunchApp(app, anchorY) },
                             onLongPress = { onLongPressApp(app) },
                         )
                     }
                 }
             }
+        }
         }
     }
 }

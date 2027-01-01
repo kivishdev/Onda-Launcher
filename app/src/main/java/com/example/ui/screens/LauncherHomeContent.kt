@@ -32,6 +32,7 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.engine.OndaEngineSession
 import com.example.engine.OndaNativeBridge
+import com.example.model.AppNotificationPreview
 import com.example.model.FrameSnapshot
 import com.example.model.InstalledApp
 import com.example.ui.components.AppRowItem
@@ -79,6 +81,7 @@ import kotlin.math.roundToInt
 fun LauncherHomeContent(
     engine: OndaEngineSession,
     favorites: List<InstalledApp>,
+    allApps: List<InstalledApp> = emptyList(),
     totalVisibleApps: Int,
     showIcons: Boolean,
     use24HourClock: Boolean,
@@ -86,6 +89,7 @@ fun LauncherHomeContent(
     clockYFraction: Float = 0.04f,
     appsYFraction: Float = 1.0f,
     isLayoutEditing: Boolean = false,
+    appNotifications: Map<String, AppNotificationPreview> = emptyMap(),
     frame: FrameSnapshot,
     animationTick: Long,
     onLaunchApp: (InstalledApp, Float) -> Unit,
@@ -204,23 +208,35 @@ fun LauncherHomeContent(
         val horizontalStart = if (railOnLeft) 64.dp else 28.dp
         val horizontalEnd = if (railOnLeft) 28.dp else 64.dp
 
-        // Minimalist Settings action anchored cleanly in the top-right corner.
+        // Minimalist underlined "Settings" action anchored cleanly in the top-right corner.
         if (!isLayoutEditing) {
-            IconButton(
-                onClick = onOpenSettings,
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 6.dp, end = 6.dp)
+                    .padding(top = 6.dp, end = 12.dp)
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onOpenSettings)
+                    .padding(horizontal = 10.dp)
                     .graphicsLayer {
                         alpha = (1f - frame.appOpenProgress * 1.1f).coerceIn(0f, 1f)
                     }
                     .testTag("home_settings_button"),
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.Tune,
-                    contentDescription = stringResource(R.string.action_settings),
-                    tint = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.86f),
-                    modifier = Modifier.size(22.dp),
+                Text(
+                    text = stringResource(R.string.action_settings),
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.90f),
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Box(
+                    modifier = Modifier
+                        .width(44.dp)
+                        .height(1.5.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f)),
                 )
             }
         }
@@ -410,7 +426,66 @@ fun LauncherHomeContent(
                             DragHandleBar(modifier = Modifier.align(Alignment.CenterHorizontally))
                             Spacer(modifier = Modifier.height(4.dp))
                         }
-                        if (favorites.isEmpty()) {
+                        val topHomeNotifs = remember(appNotifications) {
+                            if (appNotifications.isEmpty()) {
+                                emptyList()
+                            } else {
+                                appNotifications.values
+                                    .sortedByDescending { it.latestWhenMs }
+                                    .take(2)
+                            }
+                        }
+                        val topHomeNotifPkgs = remember(topHomeNotifs) {
+                            topHomeNotifs.mapTo(HashSet()) { it.packageName }
+                        }
+                        val favoritePkgs = remember(favorites) {
+                            favorites.mapTo(HashSet()) { it.packageName }
+                        }
+                        val extraNotifRows = remember(topHomeNotifs, favoritePkgs, allApps) {
+                            if (topHomeNotifs.isEmpty() || allApps.isEmpty()) {
+                                emptyList()
+                            } else {
+                                val byPkg = allApps.associateBy { it.packageName }
+                                topHomeNotifs.mapNotNull { preview ->
+                                    if (preview.packageName in favoritePkgs) {
+                                        null
+                                    } else {
+                                        byPkg[preview.packageName]?.let { app -> app to preview }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (extraNotifRows.isNotEmpty() && !isLayoutEditing) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                extraNotifRows.forEach { (app, preview) ->
+                                    AppRowItem(
+                                        app = app,
+                                        showIcon = showIcons,
+                                        emphasize = true,
+                                        isPinnedIcon = true,
+                                        notification = preview,
+                                        onLaunch = { anchorY -> onLaunchApp(app, anchorY) },
+                                        onLongPress = { onLongPressApp(app) },
+                                        modifier = Modifier.graphicsLayer {
+                                            alpha = (1f - frame.appOpenProgress * 0.9f).coerceIn(0f, 1f)
+                                        },
+                                    )
+                                }
+                            }
+                            if (favorites.isNotEmpty()) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.10f),
+                                    thickness = 1.dp,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                )
+                            }
+                        }
+
+                        if (favorites.isEmpty() && extraNotifRows.isEmpty()) {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier
@@ -428,7 +503,7 @@ fun LauncherHomeContent(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                        } else {
+                        } else if (favorites.isNotEmpty()) {
                             Column(
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.fillMaxWidth(),
@@ -443,6 +518,12 @@ fun LauncherHomeContent(
                                         app = app,
                                         showIcon = showIcons,
                                         emphasize = true,
+                                        isPinnedIcon = true,
+                                        notification = if (app.packageName in topHomeNotifPkgs) {
+                                            appNotifications[app.packageName]
+                                        } else {
+                                            null
+                                        },
                                         onLaunch = { anchorY -> if (!isLayoutEditing) onLaunchApp(app, anchorY) },
                                         onLongPress = { if (!isLayoutEditing) onLongPressApp(app) },
                                         modifier = Modifier.graphicsLayer {

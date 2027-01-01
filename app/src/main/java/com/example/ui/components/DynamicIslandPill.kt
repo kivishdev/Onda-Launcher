@@ -143,21 +143,26 @@ fun DynamicIslandPill(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var isResumed by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
-    var isScreenOn by remember {
-        val pm = context.getSystemService(PowerManager::class.java)
-        mutableStateOf(pm?.isInteractive != false)
+    val powerManager = remember(context) { context.getSystemService(PowerManager::class.java) }
+    var isScreenOn by remember(powerManager) {
+        mutableStateOf(powerManager?.isInteractive != false)
     }
 
     // Active calls always take priority over background music.
     val isCallMode = call != null
     val shouldShow = visible && (call != null || track != null)
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, powerManager) {
         val observer = LifecycleEventObserver { _, event ->
-            isResumed = when (event) {
-                Lifecycle.Event.ON_RESUME -> true
-                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> false
-                else -> isResumed
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    isResumed = true
+                    isScreenOn = powerManager?.isInteractive != false
+                }
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    isResumed = false
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -165,10 +170,12 @@ fun DynamicIslandPill(
     }
 
     // Register ACTION_SCREEN_OFF/ON only while the Dynamic Island is actually visible.
-    DisposableEffect(context, shouldShow) {
+    DisposableEffect(context, powerManager, shouldShow) {
         if (!shouldShow) {
             onDispose { }
         } else {
+            // Re-sync in case screen state changed while Dynamic Island was hidden.
+            isScreenOn = powerManager?.isInteractive != false
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(ctx: Context?, intent: Intent?) {
                     when (intent?.action) {
@@ -316,13 +323,20 @@ private fun CallIslandContent(
     onEndCall: () -> Unit,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    var elapsedSec by remember(call.key, call.startElapsedMs) {
-        mutableLongStateOf(((SystemClock.elapsedRealtime() - call.startElapsedMs) / 1000L).coerceAtLeast(0L))
+    val showTimer = !call.isIncoming && call.startElapsedMs > 0L
+    var elapsedSec by remember(call.key, call.startElapsedMs, showTimer) {
+        mutableLongStateOf(
+            if (showTimer) {
+                ((SystemClock.elapsedRealtime() - call.startElapsedMs) / 1000L).coerceAtLeast(0L)
+            } else {
+                0L
+            },
+        )
     }
 
-    // Drift-free 1-second timer runs only while visible, in foreground, screen is on, and call is active.
-    LaunchedEffect(lifecycleOwner, call.key, call.startElapsedMs, call.isIncoming, isActiveForeground) {
-        if (!call.isIncoming && isActiveForeground) {
+    // Drift-free 1-second timer runs ONLY once call is answered/active, visible, foreground, and screen on.
+    LaunchedEffect(lifecycleOwner, call.key, call.startElapsedMs, showTimer, isActiveForeground) {
+        if (showTimer && isActiveForeground) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
                     elapsedSec = ((SystemClock.elapsedRealtime() - call.startElapsedMs) / 1000L).coerceAtLeast(0L)
@@ -333,6 +347,21 @@ private fun CallIslandContent(
     }
 
     val timerText = remember(elapsedSec) { formatCallDuration(elapsedSec) }
+    val incomingPulseAlpha = if (call.isIncoming && isActiveForeground) {
+        val infinite = rememberInfiniteTransition(label = "call_ring_pulse")
+        val a by infinite.animateFloat(
+            initialValue = 0.55f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 650, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "call_ring_alpha",
+        )
+        a
+    } else {
+        1f
+    }
 
     if (!expanded) {
         Box(
@@ -365,7 +394,7 @@ private fun CallIslandContent(
                     Icon(
                         imageVector = Icons.Rounded.Call,
                         contentDescription = null,
-                        tint = IslandCallAccent,
+                        tint = IslandCallAccent.copy(alpha = incomingPulseAlpha),
                         modifier = Modifier.size(15.dp),
                     )
                 }
@@ -379,7 +408,7 @@ private fun CallIslandContent(
                 )
 
                 Text(
-                    text = if (call.isIncoming) stringResource(R.string.call_incoming_short) else timerText,
+                    text = if (showTimer) timerText else stringResource(R.string.call_incoming_short),
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
@@ -422,7 +451,7 @@ private fun CallIslandContent(
                     Icon(
                         imageVector = Icons.Rounded.Call,
                         contentDescription = null,
-                        tint = IslandCallAccent,
+                        tint = IslandCallAccent.copy(alpha = incomingPulseAlpha),
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -442,7 +471,7 @@ private fun CallIslandContent(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (call.isIncoming) call.subtitle else "${call.subtitle} · $timerText",
+                        text = if (showTimer) "${call.subtitle} · $timerText" else call.subtitle,
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                         color = IslandCallAccent,
                         maxLines = 1,
@@ -716,6 +745,9 @@ private fun LiveCallWave(
     val secondaryPath = remember { Path() }
     val strokeWidth = if (isIncoming) 2.2.dp else 2.dp
 
+    val twoPi = (2.0 * PI).toFloat()
+    val wrappedPhase = ((phase % twoPi) + twoPi) % twoPi
+
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -731,8 +763,9 @@ private fun LiveCallWave(
             val x = t * w
             // Smooth sinusoidal envelope tapers both ends gently inside the pill.
             val env = sin(t * PI).toFloat()
-            val y1 = midY + sin(t * 2.4 * PI - phase).toFloat() * maxAmp * env
-            val y2 = midY + sin(t * 3.1 * PI - phase * 1.4f + 1.3f).toFloat() * (maxAmp * 0.62f) * env
+            // Integer harmonic multiplier (2f) + wrapped 0..2π phase prevents jitter/jumps on long calls.
+            val y1 = midY + sin(t * 2.4 * PI - wrappedPhase).toFloat() * maxAmp * env
+            val y2 = midY + sin(t * 3.1 * PI - wrappedPhase * 2f + 1.3f).toFloat() * (maxAmp * 0.62f) * env
             if (i == 0) {
                 primaryPath.moveTo(x, y1)
                 secondaryPath.moveTo(x, y2)

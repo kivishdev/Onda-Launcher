@@ -43,6 +43,8 @@ class MediaSessionObserver(
     private val _trackState = MutableStateFlow<MediaTrackState?>(null)
     val trackState: StateFlow<MediaTrackState?> = _trackState.asStateFlow()
 
+    private val artThumbPx: Int = (56f * context.resources.displayMetrics.density).toInt().coerceIn(64, 144)
+
     private var isStarted = false
     private var trackedControllers: List<MediaController> = emptyList()
     private var activeController: MediaController? = null
@@ -245,6 +247,7 @@ class MediaSessionObserver(
         activeController = chosen
         if (chosen == null) {
             artDecodeJob?.cancel()
+            artDecodeJob = null
             cachedArtKey = null
             cachedArtBitmap = null
             _trackState.value = null
@@ -279,17 +282,7 @@ class MediaSessionObserver(
             return
         }
 
-        val artSource = runCatching {
-            metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
-                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
-        }.getOrNull()
-
-        val artKey = if (artSource != null && !artSource.isRecycled) {
-            "$pkg|$title|$artist|${artSource.width}x${artSource.height}|${artSource.generationId}"
-        } else {
-            "$pkg|$title|$artist|none"
-        }
+        val artKey = "$pkg|$title|$artist|${metadata?.hashCode() ?: 0}"
 
         val immediateArt = if (artKey == cachedArtKey) cachedArtBitmap else null
         _trackState.value = MediaTrackState(
@@ -306,16 +299,28 @@ class MediaSessionObserver(
             artDecodeJob?.cancel()
             cachedArtKey = artKey
             cachedArtBitmap = null
-            if (artSource != null && !artSource.isRecycled && artSource.width > 0 && artSource.height > 0) {
+            if (metadata != null) {
                 artDecodeJob = scope.launch {
-                    val thumb = withContext(Dispatchers.Default) {
-                        downscaleArtwork(artSource, ART_THUMB_PX)
+                    val thumb = withContext(Dispatchers.IO) {
+                        val artSource = runCatching {
+                            metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+                                ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_ART)
+                                ?: metadata.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+                        }.getOrNull()
+                        // Only the small downscaled copy escapes this IO block; source becomes GC-eligible immediately.
+                        if (artSource != null && !artSource.isRecycled && artSource.width > 0 && artSource.height > 0) {
+                            downscaleArtwork(artSource, artThumbPx)
+                        } else {
+                            null
+                        }
                     }
-                    if (cachedArtKey == artKey) {
-                        cachedArtBitmap = thumb
-                        _trackState.value = _trackState.value?.takeIf {
-                            it.isPlaying && it.packageName == pkg && it.title == title && it.artist == artist
-                        }?.copy(artwork = thumb)
+                    withContext(Dispatchers.Main) {
+                        if (cachedArtKey == artKey) {
+                            cachedArtBitmap = thumb
+                            _trackState.value = _trackState.value?.takeIf {
+                                it.isPlaying && it.packageName == pkg && it.title == title && it.artist == artist
+                            }?.copy(artwork = thumb)
+                        }
                     }
                 }
             }
@@ -374,7 +379,4 @@ class MediaSessionObserver(
             state == PlaybackState.STATE_SKIPPING_TO_PREVIOUS ||
             state == PlaybackState.STATE_SKIPPING_TO_QUEUE_ITEM
 
-    private companion object {
-        const val ART_THUMB_PX = 96
-    }
 }

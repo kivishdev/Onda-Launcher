@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.example.model.InstalledApp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 /**
@@ -73,22 +75,155 @@ class AppRepository(private val context: Context) {
         if (isLowRamDevice) px.coerceIn(56, 96) else px.coerceIn(72, 136)
     }
 
-    // Bounded bitmap cache sized strictly to device memory class (max 3 MB on 2 GB phones, 8 MB otherwise).
-    private val maxCacheBytes: Int = if (isLowRamDevice) 3 * 1024 * 1024 else 8 * 1024 * 1024
-    private val iconCache = object : LruCache<String, Bitmap>(maxCacheBytes) {
+    // Tier 1: Protected pinned icon map (max 12 icons / 2 MB).
+    // Survives All Apps scrolling and TRIM_MEMORY_UI_HIDDEN; cleared only on aggressive low-memory signals.
+    private val maxPinnedIcons = 12
+    private val maxPinnedBytes = 2 * 1024 * 1024
+    private val pinnedIconMap = LinkedHashMap<String, Bitmap>(16, 0.75f, true)
+    private var pinnedIconBytes = 0
+
+    // Tier 2: Bounded LruCache strictly for lazily-loaded scrolled/search app icons.
+    // Max 4 MB on 2 GB low-RAM phones, 8 MB otherwise; cleared on TRIM_MEMORY_UI_HIDDEN.
+    private val maxScrolledCacheBytes: Int = if (isLowRamDevice) 4 * 1024 * 1024 else 8 * 1024 * 1024
+    private val scrolledIconCache = object : LruCache<String, Bitmap>(maxScrolledCacheBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount.coerceAtLeast(1)
     }
 
-    fun cacheSizeKb(): Int = synchronized(iconCache) { iconCache.size() / 1024 }
+    private val iconCacheLock = Any()
+    private val iconDecodeSemaphore = Semaphore(permits = 4)
+    private val inFlightIconKeys = HashSet<String>()
 
+    fun cacheSizeKb(): Int = synchronized(iconCacheLock) {
+        (pinnedIconBytes + scrolledIconCache.size()) / 1024
+    }
+
+    /**
+     * - `aggressive = false` (`TRIM_MEMORY_UI_HIDDEN` / moderate): evicts scrolled LruCache
+     *   completely while keeping pinned Home icons warm for zero-flicker return.
+     * - `aggressive = true` (`TRIM_MEMORY_RUNNING_LOW` / background / `onLowMemory`):
+     *   releases both scrolled and pinned caches immediately.
+     */
     fun trimMemory(aggressive: Boolean) {
-        synchronized(iconCache) {
+        synchronized(iconCacheLock) {
+            scrolledIconCache.evictAll()
             if (aggressive) {
-                iconCache.evictAll()
-            } else {
-                iconCache.trimToSize(maxCacheBytes / 2)
+                pinnedIconMap.clear()
+                pinnedIconBytes = 0
             }
         }
+    }
+
+    /** Synchronous zero-IPC cache check used on frame 1 so cached/pinned icons never flicker. */
+    fun peekIcon(app: InstalledApp): ImageBitmap? {
+        val key = app.iconKey
+        val bitmap = synchronized(iconCacheLock) {
+            pinnedIconMap[key] ?: scrolledIconCache.get(key)
+        }
+        return if (bitmap != null && !bitmap.isRecycled) bitmap.asImageBitmap() else null
+    }
+
+    /** Preloads ONLY the pinned Home apps (6-12 icons max) into the protected Tier-1 map. */
+    suspend fun preloadPinnedIcons(pinnedApps: List<InstalledApp>): Boolean = withContext(Dispatchers.IO) {
+        var loadedAny = false
+        for (app in pinnedApps.take(maxPinnedIcons)) {
+            if (peekIcon(app) == null && loadIcon(app, isPinned = true) != null) {
+                loadedAny = true
+            }
+        }
+        loadedAny
+    }
+
+    /** Lazily warms a visible + buffer slice of All Apps rows without blocking fast flings. */
+    suspend fun prefetchIcons(apps: List<InstalledApp>): Boolean = withContext(Dispatchers.IO) {
+        var loadedAny = false
+        for (app in apps) {
+            if (peekIcon(app) == null && loadIcon(app, isPinned = false) != null) {
+                loadedAny = true
+            }
+        }
+        loadedAny
+    }
+
+    /** Loads and downscales a single app icon on demand off the main thread. */
+    suspend fun loadIcon(app: InstalledApp, isPinned: Boolean): ImageBitmap? {
+        val key = app.iconKey
+        synchronized(iconCacheLock) {
+            val pinned = pinnedIconMap[key]
+            if (pinned != null && !pinned.isRecycled) {
+                return pinned.asImageBitmap()
+            }
+            val scrolled = scrolledIconCache.get(key)
+            if (scrolled != null && !scrolled.isRecycled) {
+                if (isPinned) {
+                    scrolledIconCache.remove(key)
+                    putPinnedLocked(key, scrolled)
+                }
+                return scrolled.asImageBitmap()
+            }
+            if (!inFlightIconKeys.add(key)) {
+                return null
+            }
+        }
+
+        return try {
+            withContext(Dispatchers.IO) {
+                iconDecodeSemaphore.withPermit {
+                    val bitmap = decodeAppIconBitmap(app) ?: return@withPermit null
+                    synchronized(iconCacheLock) {
+                        if (isPinned) {
+                            putPinnedLocked(key, bitmap)
+                        } else {
+                            // Keep already-pinned icons protected instead of duplicating them in Tier 2.
+                            if (!pinnedIconMap.containsKey(key)) {
+                                scrolledIconCache.put(key, bitmap)
+                            }
+                        }
+                    }
+                    bitmap.asImageBitmap()
+                }
+            }
+        } finally {
+            synchronized(iconCacheLock) {
+                inFlightIconKeys.remove(key)
+            }
+        }
+    }
+
+    private fun putPinnedLocked(key: String, bitmap: Bitmap) {
+        val bytes = bitmap.allocationByteCount.coerceAtLeast(1)
+        val previous = pinnedIconMap.put(key, bitmap)
+        if (previous != null) {
+            pinnedIconBytes = (pinnedIconBytes - previous.allocationByteCount.coerceAtLeast(1)).coerceAtLeast(0)
+        }
+        pinnedIconBytes += bytes
+        val iterator = pinnedIconMap.entries.iterator()
+        while (iterator.hasNext() && (pinnedIconMap.size > maxPinnedIcons || pinnedIconBytes > maxPinnedBytes)) {
+            val eldest = iterator.next()
+            if (eldest.key == key && pinnedIconMap.size == 1) break
+            pinnedIconBytes = (pinnedIconBytes - eldest.value.allocationByteCount.coerceAtLeast(1)).coerceAtLeast(0)
+            iterator.remove()
+        }
+    }
+
+    private fun decodeAppIconBitmap(app: InstalledApp): Bitmap? {
+        val component = ComponentName(app.packageName, app.activityName)
+        val la = launcherApps
+        val um = userManager
+        val drawable: Drawable? = runCatching {
+            if (la != null && um != null) {
+                val userHandle = um.getUserForSerialNumber(app.userSerial) ?: Process.myUserHandle()
+                val match = la.getActivityList(app.packageName, userHandle)
+                    .firstOrNull { it.componentName?.className == app.activityName }
+                    ?: la.getActivityList(app.packageName, userHandle).firstOrNull()
+                if (match != null) {
+                    return@runCatching match.getBadgedIcon(0)
+                }
+            }
+            packageManager.getActivityIcon(component)
+        }.getOrElse {
+            runCatching { packageManager.getApplicationIcon(app.packageName) }.getOrNull()
+        }
+        return drawable?.let { drawableToScaledBitmap(it, iconSizePx) }
     }
 
     suspend fun loadInstalledApps(
@@ -131,17 +266,13 @@ class AppRepository(private val context: Context) {
                     }
                     if (label.isEmpty()) continue
 
-                    val icon = runCatching {
-                        loadCachedIcon(key) { info.getBadgedIcon(0) }
-                    }.getOrNull()
-
                     result.add(
                         InstalledApp(
                             id = nextId++,
                             label = label,
                             packageName = pkg,
                             activityName = actName,
-                            icon = icon,
+                            icon = null,
                             bucketIndex = computeBucket(label),
                             launchCount = launchCounts[pkg] ?: 0,
                             lastLaunchedMs = lastLaunchTimes[pkg] ?: 0L,
@@ -190,17 +321,13 @@ class AppRepository(private val context: Context) {
             }
             if (label.isEmpty()) continue
 
-            val icon = runCatching {
-                loadCachedIcon(key) { info.loadIcon(packageManager) }
-            }.getOrNull()
-
             result.add(
                 InstalledApp(
                     id = nextId++,
                     label = label,
                     packageName = pkg,
                     activityName = actName,
-                    icon = icon,
+                    icon = null,
                     bucketIndex = computeBucket(label),
                     launchCount = launchCounts[pkg] ?: 0,
                     lastLaunchedMs = lastLaunchTimes[pkg] ?: 0L,
@@ -209,12 +336,20 @@ class AppRepository(private val context: Context) {
             )
         }
 
-        // Evict stale icons for uninstalled apps to avoid slow leaks over weeks of launcher uptime.
-        synchronized(iconCache) {
-            val snapshot = iconCache.snapshot()
-            for (cachedKey in snapshot.keys) {
+        // Evict stale icons for uninstalled apps from both cache tiers to prevent leaks over weeks of uptime.
+        synchronized(iconCacheLock) {
+            val pinnedIter = pinnedIconMap.entries.iterator()
+            while (pinnedIter.hasNext()) {
+                val entry = pinnedIter.next()
+                if (entry.key !in activeKeys) {
+                    pinnedIconBytes = (pinnedIconBytes - entry.value.allocationByteCount.coerceAtLeast(1)).coerceAtLeast(0)
+                    pinnedIter.remove()
+                }
+            }
+            val scrolledSnapshot = scrolledIconCache.snapshot()
+            for (cachedKey in scrolledSnapshot.keys) {
                 if (cachedKey !in activeKeys) {
-                    iconCache.remove(cachedKey)
+                    scrolledIconCache.remove(cachedKey)
                 }
             }
         }
@@ -222,19 +357,6 @@ class AppRepository(private val context: Context) {
         result.sortedWith(
             compareBy<InstalledApp>({ it.bucketIndex }, { it.label.lowercase() }, { it.packageName })
         )
-    }
-
-    private fun loadCachedIcon(cacheKey: String, loader: () -> Drawable?): ImageBitmap? {
-        val existing = synchronized(iconCache) { iconCache.get(cacheKey) }
-        if (existing != null && !existing.isRecycled) {
-            return existing.asImageBitmap()
-        }
-        val drawable = loader() ?: return null
-        val bitmap = drawableToScaledBitmap(drawable, iconSizePx) ?: return null
-        synchronized(iconCache) {
-            iconCache.put(cacheKey, bitmap)
-        }
-        return bitmap.asImageBitmap()
     }
 
     /** Picks up to 5 real installed essential apps on first launch for an inviting calm home. */
@@ -459,11 +581,15 @@ class AppRepository(private val context: Context) {
         return runCatching {
             if (drawable is BitmapDrawable) {
                 val src = drawable.bitmap
-                if (src != null && !src.isRecycled) {
-                    return@runCatching if (src.width <= sizePx && src.height <= sizePx) {
+                if (src != null && !src.isRecycled && src.width > 0 && src.height > 0) {
+                    val maxDim = maxOf(src.width, src.height)
+                    return@runCatching if (maxDim <= sizePx) {
                         src
                     } else {
-                        Bitmap.createScaledBitmap(src, sizePx, sizePx, true)
+                        val scale = sizePx.toFloat() / maxDim.toFloat()
+                        val targetW = (src.width * scale).toInt().coerceAtLeast(1)
+                        val targetH = (src.height * scale).toInt().coerceAtLeast(1)
+                        Bitmap.createScaledBitmap(src, targetW, targetH, true)
                     }
                 }
             }

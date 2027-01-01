@@ -1,20 +1,31 @@
 package com.example.ui.theme
 
+import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.example.data.SystemWallpaperColorsHelper
+import com.example.data.SystemWallpaperPalette
 
 enum class OndaThemeMode(val id: Int) {
     OBSIDIAN(0),
     PAPER(1),
-    OLED(2);
+    OLED(2),
+    SYSTEM(3);
 
     companion object {
-        fun fromId(id: Int): OndaThemeMode = entries.firstOrNull { it.id == id } ?: OBSIDIAN
+        fun fromId(id: Int): OndaThemeMode = entries.firstOrNull { it.id == id } ?: SYSTEM
     }
 }
 
@@ -85,17 +96,67 @@ enum class OndaFontStyle(val id: Int) {
     }
 }
 
+private fun buildSystemColorScheme(
+    context: Context,
+    palette: SystemWallpaperPalette,
+): ColorScheme {
+    val isLight = palette.isLightWallpaper
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val dynamicScheme = runCatching {
+            if (isLight) dynamicLightColorScheme(context) else dynamicDarkColorScheme(context)
+        }.getOrNull()
+        if (dynamicScheme != null) {
+            // Keep clean contrast for launcher surfaces and settings card borders.
+            return dynamicScheme.copy(
+                onBackground = if (isLight) PaperInk else ObsidianInk,
+                onSurface = if (isLight) PaperInk else ObsidianInk,
+                outlineVariant = dynamicScheme.outline.copy(alpha = if (isLight) 0.36f else 0.44f),
+            )
+        }
+    }
+
+    val rawPrimary = palette.primaryColorArgb
+    return if (isLight) {
+        val accent = if (rawPrimary != null) {
+            Color(SystemWallpaperColorsHelper.legibleAccent(rawPrimary, isLightSurface = true))
+        } else {
+            PaperAccent
+        }
+        PaperScheme.copy(
+            primary = accent,
+            primaryContainer = accent.copy(alpha = 0.16f),
+            onPrimaryContainer = PaperInk,
+        )
+    } else {
+        val accent = if (rawPrimary != null) {
+            Color(SystemWallpaperColorsHelper.legibleAccent(rawPrimary, isLightSurface = false))
+        } else {
+            ObsidianAccent
+        }
+        ObsidianScheme.copy(
+            primary = accent,
+            primaryContainer = accent.copy(alpha = 0.22f),
+            onPrimaryContainer = ObsidianInk,
+        )
+    }
+}
+
 @Composable
 fun OndaTheme(
-    themeMode: OndaThemeMode = OndaThemeMode.OBSIDIAN,
+    themeMode: OndaThemeMode = OndaThemeMode.SYSTEM,
+    systemPalette: SystemWallpaperPalette = SystemWallpaperPalette(),
     fontStyle: OndaFontStyle = OndaFontStyle.SYSTEM,
     fontFamilyKey: String? = null,
     content: @Composable () -> Unit,
 ) {
-    val scheme = when (themeMode) {
-        OndaThemeMode.OBSIDIAN -> ObsidianScheme
-        OndaThemeMode.PAPER -> PaperScheme
-        OndaThemeMode.OLED -> OledScheme
+    val context = LocalContext.current
+    val scheme = remember(themeMode, systemPalette, context) {
+        when (themeMode) {
+            OndaThemeMode.SYSTEM -> buildSystemColorScheme(context, systemPalette)
+            OndaThemeMode.OBSIDIAN -> ObsidianScheme
+            OndaThemeMode.PAPER -> PaperScheme
+            OndaThemeMode.OLED -> OledScheme
+        }
     }
     val effectiveKey = fontFamilyKey?.takeIf { it.isNotBlank() } ?: when (fontStyle) {
         OndaFontStyle.SYSTEM -> "outfit"

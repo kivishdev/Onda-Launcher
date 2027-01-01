@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.engine.OndaEngineSession
 import com.example.engine.OndaNativeBridge
+import com.example.model.InstalledApp
 import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -66,6 +68,7 @@ fun bucketLabel(bucketIndex: Int): String =
 @Composable
 fun AlphabetWaveRail(
     engine: OndaEngineSession,
+    apps: List<InstalledApp> = emptyList(),
     bucketCounts: IntArray,
     animationTick: Long,
     activeBucket: Int,
@@ -76,6 +79,9 @@ fun AlphabetWaveRail(
     railOnLeft: Boolean = false,
     isOnHome: Boolean = true,
     preferredTopRootPx: Float = 0f,
+    rowHeightPx: Float = 0f,
+    viewportTopRootPx: Float = 0f,
+    viewportHeightPx: Float = 0f,
     onRailBoundsChanged: (topPx: Float, bottomPx: Float) -> Unit,
     onGoHome: () -> Unit,
     onScrubStart: () -> Unit,
@@ -89,6 +95,7 @@ fun AlphabetWaveRail(
     val starCd = stringResource(R.string.cd_home_star_shortcut)
     var lastHapticTarget by remember { mutableIntStateOf(-1) }
     var selectedTarget by remember { mutableIntStateOf(-1) }
+    var isScrubbing by remember { mutableStateOf(false) }
     var railTopInRoot by remember { mutableIntStateOf(0) }
 
     // Keep ONLY alphabet buckets that actually contain at least one visible installed app.
@@ -103,7 +110,23 @@ fun AlphabetWaveRail(
 
     if (visibleBuckets.isEmpty()) return
 
+    val bucketFirstIndex = remember(apps) {
+        IntArray(OndaNativeBridge.RAIL_BUCKET_COUNT) { -1 }.also { map ->
+            for (idx in apps.indices) {
+                val b = apps[idx].bucketIndex
+                if (b in map.indices && map[b] < 0) {
+                    map[b] = idx
+                }
+            }
+        }
+    }
+
     val currentVisibleBuckets by rememberUpdatedState(visibleBuckets)
+    val currentApps by rememberUpdatedState(apps)
+    val currentBucketFirstIndex by rememberUpdatedState(bucketFirstIndex)
+    val currentRowHeightPx by rememberUpdatedState(rowHeightPx)
+    val currentViewportTopRootPx by rememberUpdatedState(viewportTopRootPx)
+    val currentViewportHeightPx by rememberUpdatedState(viewportHeightPx)
     val currentEnableHaptics by rememberUpdatedState(enableHaptics)
     val currentOnGoHome by rememberUpdatedState(onGoHome)
     val currentOnScrubStart by rememberUpdatedState(onScrubStart)
@@ -112,17 +135,19 @@ fun AlphabetWaveRail(
 
     val bubbleSizePx = with(density) { 64.dp.toPx() }
     val railWidthPx = with(density) { 50.dp.toPx() }
-    val maxSlotPx = with(density) { 26.dp.toPx() }
-    val minSlotPx = with(density) { 14.dp.toPx() }
+    val maxSlotPx = with(density) { 24.dp.toPx() }
+    val minSlotPx = with(density) { 12.dp.toPx() }
+    val firstRowTopInsetPx = with(density) { 10.dp.toPx() }
     val peakArcPx = with(density) { 44.dp.toPx() }
     val sigmaPx = with(density) { 86.dp.toPx() }
     val inv2Sigma2 = 1f / (2f * sigmaPx * sigmaPx)
     val cutoffSq = (sigmaPx * 3.5f) * (sigmaPx * 3.5f)
 
-    // Guarantee preview bubble always shows the exact tapped/scrubbed target (Star or letter).
+    // During active scrubbing, always show the exact target under the thumb.
+    // Once released, follow the live top-visible bucket from the app list scroll position.
     val displayTarget = when {
-        selectedTarget == HOME_STAR_BUCKET -> HOME_STAR_BUCKET
-        selectedTarget in visibleBuckets -> selectedTarget
+        isScrubbing && selectedTarget == HOME_STAR_BUCKET -> HOME_STAR_BUCKET
+        isScrubbing && selectedTarget in visibleBuckets -> selectedTarget
         isOnHome -> HOME_STAR_BUCKET
         activeBucket in visibleBuckets -> activeBucket
         else -> visibleBuckets.first()
@@ -144,18 +169,32 @@ fun AlphabetWaveRail(
         val railHeightPx = with(density) { maxHeight.toPx() }.coerceAtLeast(140f)
         val letterCount = visibleBuckets.size
         val totalSlots = letterCount + 1 // Slot 0 = ★ Home, Slots 1..letterCount = A..Z / #
-        val slotHeightPx = (railHeightPx / totalSlots).coerceIn(minSlotPx, maxSlotPx)
-        val groupHeightPx = slotHeightPx * totalSlots
-        val bottomMarginPx = with(density) { 16.dp.toPx() }
-        val maxGroupTopLocalPx = (railHeightPx - groupHeightPx - bottomMarginPx).coerceAtLeast(0f)
+        val bottomMarginPx = with(density) { 8.dp.toPx() }
 
-        // Start the rail right alongside the user's positioned Home Apps block,
-        // clamped so every letter stays readable and reachable above the bottom inset.
+        // Align the top of the rail (★) directly across from the first Home app's icon/label line.
+        // Fit the slot pitch to the remaining space below that start line so long letter lists
+        // stay anchored beside the Home apps instead of getting pushed up toward the clock.
+        val rawStartLocalPx = if (preferredTopRootPx > 0f && railTopInRoot > 0) {
+            (preferredTopRootPx - railTopInRoot + firstRowTopInsetPx).coerceAtLeast(0f)
+        } else {
+            0f
+        }
+        val availableFromStartPx = if (preferredTopRootPx > 0f && railTopInRoot > 0) {
+            (railHeightPx - rawStartLocalPx - bottomMarginPx).coerceAtLeast(minSlotPx * totalSlots)
+        } else {
+            railHeightPx - bottomMarginPx
+        }
+        val slotHeightPx = (availableFromStartPx / totalSlots).coerceIn(minSlotPx, maxSlotPx)
+        val groupHeightPx = slotHeightPx * totalSlots
+        val maxGroupTopLocalPx = (railHeightPx - groupHeightPx - bottomMarginPx).coerceAtLeast(0f)
         val groupTopLocalPx = if (preferredTopRootPx > 0f && railTopInRoot > 0) {
-            (preferredTopRootPx - railTopInRoot).coerceIn(0f, maxGroupTopLocalPx)
+            rawStartLocalPx.coerceIn(0f, maxGroupTopLocalPx)
         } else {
             maxGroupTopLocalPx
         }
+        val isCompactPitch = slotHeightPx < with(density) { 14.dp.toPx() }
+        val starIconSize = if (isCompactPitch) 11.5.dp else 13.dp
+        val letterFontSize = if (isCompactPitch) 10.sp else 11.sp
 
         val waveLocalFocusY = waveFocusY - railTopInRoot
         val waveActive = waveProgress > 0.005f
@@ -177,6 +216,40 @@ fun AlphabetWaveRail(
             return if (slotIdx == 0) HOME_STAR_BUCKET else buckets[slotIdx - 1]
         }
 
+        /**
+         * Same-line scroll math: places the first app of the active letter on the exact
+         * horizontal line beside the user's thumb, while smoothly blending the final letter
+         * to `maxScroll` so reaching the end of the alphabet rail ALWAYS finishes the app list.
+         */
+        fun computeAlignedScroll(localY: Float, targetBucket: Int): Float? {
+            val list = currentApps
+            val buckets = currentVisibleBuckets
+            val rowH = currentRowHeightPx
+            val vpH = currentViewportHeightPx
+            val vpTop = currentViewportTopRootPx
+            if (list.isEmpty() || buckets.isEmpty() || rowH <= 1f || vpH <= 1f) return null
+            val maxScroll = (list.size * rowH - vpH + rowH * 0.5f).coerceAtLeast(0f)
+            if (maxScroll <= 0f) return 0f
+            val letterIdx = buckets.indexOf(targetBucket)
+            if (letterIdx < 0) return null
+            val firstIdx = currentBucketFirstIndex.getOrElse(targetBucket) { -1 }
+            if (firstIdx < 0) return null
+
+            val slotH = currentSlotHeight.coerceAtLeast(1f)
+            val letterCenterRootY = railTopInRoot + currentGroupTop + (letterIdx + 1.5f) * slotH
+            val letterYInList = letterCenterRootY - vpTop
+            val sameLineScroll = ((firstIdx + 0.5f) * rowH - letterYInList).coerceIn(0f, maxScroll)
+
+            return if (letterIdx == buckets.lastIndex) {
+                val rawLetterOffset = ((localY - currentGroupTop) / slotH) - 1f - letterIdx
+                val fracInLastSlot = rawLetterOffset.coerceIn(0f, 1f)
+                val blend = ((fracInLastSlot - 0.12f) / 0.88f).coerceIn(0f, 1f)
+                (sameLineScroll + (maxScroll - sameLineScroll) * blend).coerceIn(0f, maxScroll)
+            } else {
+                sameLineScroll
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -190,61 +263,93 @@ fun AlphabetWaveRail(
                         val downRootY = clampedLocalY + railTopInRoot
                         val t0 = SystemClock.uptimeMillis()
                         val initialTarget = targetForLocalY(clampedLocalY)
+                        isScrubbing = true
                         selectedTarget = initialTarget
-                        engine.onTouchDown(down.position.x, downRootY, OndaNativeBridge.ZONE_ALPHABET_RAIL, t0)
-                        if (initialTarget == HOME_STAR_BUCKET) {
-                            currentOnGoHome()
-                        } else {
-                            currentOnScrubStart()
-                            engine.jumpToBucket(initialTarget)
-                        }
-                        lastHapticTarget = initialTarget
-                        if (currentEnableHaptics) {
-                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        }
-                        currentOnRequestFrame()
-
-                        var lastX = down.position.x
-                        var lastY = downRootY
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                change.consume()
-                                val finalTarget = targetForLocalY(
-                                    (lastY - railTopInRoot).coerceIn(minLocalY, maxLocalY),
-                                )
-                                selectedTarget = finalTarget
-                                engine.onTouchUp(lastX, lastY, SystemClock.uptimeMillis())
-                                if (finalTarget == HOME_STAR_BUCKET) {
-                                    currentOnGoHome()
-                                } else {
-                                    engine.jumpToBucket(finalTarget)
-                                }
-                                lastHapticTarget = -1
-                                currentOnScrubEnd()
-                                currentOnRequestFrame()
-                                break
-                            }
-                            change.consume()
-                            lastX = change.position.x
-                            val moveLocalY = change.position.y.coerceIn(minLocalY, maxLocalY)
-                            lastY = moveLocalY + railTopInRoot
-                            engine.onTouchMove(lastX, lastY, SystemClock.uptimeMillis())
-                            val target = targetForLocalY(moveLocalY)
-                            selectedTarget = target
-                            if (target == HOME_STAR_BUCKET) {
+                        var finishedCleanly = false
+                        try {
+                            engine.onTouchDown(down.position.x, downRootY, OndaNativeBridge.ZONE_ALPHABET_RAIL, t0)
+                            if (initialTarget == HOME_STAR_BUCKET) {
+                                engine.setScrollTarget(0f)
                                 currentOnGoHome()
                             } else {
                                 currentOnScrubStart()
-                                engine.jumpToBucket(target)
-                            }
-                            if (target != lastHapticTarget) {
-                                lastHapticTarget = target
-                                if (currentEnableHaptics) {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                val aligned = computeAlignedScroll(clampedLocalY, initialTarget)
+                                if (aligned != null) {
+                                    engine.setScrollTarget(aligned)
+                                } else {
+                                    engine.jumpToBucket(initialTarget)
                                 }
                             }
+                            lastHapticTarget = initialTarget
+                            if (currentEnableHaptics) {
+                                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            }
+                            currentOnRequestFrame()
+
+                            var lastX = down.position.x
+                            var lastY = downRootY
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    change.consume()
+                                    finishedCleanly = true
+                                    val finalLocalY = (lastY - railTopInRoot).coerceIn(minLocalY, maxLocalY)
+                                    val finalTarget = targetForLocalY(finalLocalY)
+                                    engine.onTouchUp(lastX, lastY, SystemClock.uptimeMillis())
+                                    if (finalTarget == HOME_STAR_BUCKET) {
+                                        engine.setScrollTarget(0f)
+                                        currentOnGoHome()
+                                    } else {
+                                        val aligned = computeAlignedScroll(finalLocalY, finalTarget)
+                                        if (aligned != null) {
+                                            engine.setScrollTarget(aligned)
+                                        } else {
+                                            engine.jumpToBucket(finalTarget)
+                                        }
+                                    }
+                                    break
+                                }
+                                change.consume()
+                                lastX = change.position.x
+                                val moveLocalY = change.position.y.coerceIn(minLocalY, maxLocalY)
+                                lastY = moveLocalY + railTopInRoot
+                                val target = targetForLocalY(moveLocalY)
+                                selectedTarget = target
+                                engine.onTouchMove(lastX, lastY, SystemClock.uptimeMillis())
+                                // Override Rust's uniform 27-bucket guess with exact same-line visibleBuckets scroll.
+                                if (target == HOME_STAR_BUCKET) {
+                                    engine.setScrollTarget(0f)
+                                    if (lastHapticTarget != HOME_STAR_BUCKET) {
+                                        currentOnGoHome()
+                                    }
+                                } else {
+                                    if (lastHapticTarget == HOME_STAR_BUCKET || lastHapticTarget == -1) {
+                                        currentOnScrubStart()
+                                    }
+                                    val aligned = computeAlignedScroll(moveLocalY, target)
+                                    if (aligned != null) {
+                                        engine.setScrollTarget(aligned)
+                                    } else {
+                                        engine.jumpToBucket(target)
+                                    }
+                                }
+                                if (target != lastHapticTarget) {
+                                    lastHapticTarget = target
+                                    if (currentEnableHaptics) {
+                                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                    }
+                                }
+                                currentOnRequestFrame()
+                            }
+                        } finally {
+                            if (!finishedCleanly) {
+                                engine.onTouchCancel()
+                            }
+                            isScrubbing = false
+                            selectedTarget = -1
+                            lastHapticTarget = -1
+                            currentOnScrubEnd()
                             currentOnRequestFrame()
                         }
                     }
@@ -290,7 +395,7 @@ fun AlphabetWaveRail(
                         } else {
                             MaterialTheme.colorScheme.onBackground
                         },
-                        modifier = Modifier.size(13.dp),
+                        modifier = Modifier.size(starIconSize),
                     )
                 }
             }
@@ -307,12 +412,13 @@ fun AlphabetWaveRail(
                 } else {
                     0f
                 }
-                val isFocused = bucket == displayTarget && waveProgress > 0.1f && !isOnHome
+                val isFocused = bucket == displayTarget && !isOnHome
                 val xMag = gauss * peakArcPx * waveProgress
                 val xOff = if (railOnLeft) xMag else -xMag
-                val scale = (1f + gauss * 0.62f * waveProgress + if (isFocused) 0.12f else 0f)
+                val restingHighlightScale = if (isFocused && !waveActive) 0.16f else 0f
+                val scale = (1f + gauss * 0.62f * waveProgress + (if (isFocused) 0.12f else 0f) + restingHighlightScale)
                     .coerceIn(0.85f, 1.9f)
-                val alpha = (0.68f + gauss * 0.32f * waveProgress).coerceIn(0.45f, 1.0f)
+                val alpha = (if (isFocused) 0.96f else 0.62f + gauss * 0.38f * waveProgress).coerceIn(0.45f, 1.0f)
 
                 Box(
                     contentAlignment = Alignment.Center,
@@ -330,7 +436,7 @@ fun AlphabetWaveRail(
                     Text(
                         text = RAIL_LABELS[bucket],
                         style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 11.sp,
+                            fontSize = letterFontSize,
                             fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Medium,
                         ),
                         color = if (isFocused) {

@@ -22,7 +22,7 @@ Most minimalist launchers still drop frames when scrolling large app lists, quie
 - **Built for real phones — including 2 GB RAM devices:** Icons are downscaled before caching (`34dp` / `56–96px` on low-RAM devices, `42dp` / `72–136px` otherwise) into a byte-capped `LruCache` (**3 MB** low-RAM / **8 MB** standard). Album art is downscaled to **`96×96 px`** (~36 KB) and immediately released when music pauses or Onda goes to the background.
 - **0% idle CPU by design:** The `withFrameNanos` frame loop exits the instant springs settle. Equalizer bars, live call waves, and the 1-second call timer halt automatically on pause, stop, or `ACTION_SCREEN_OFF`.
 - **Zero-jank threading model:** Heavy work never blocks the UI thread, and UI-thread animations never stall waiting on a Rust mutex during app re-indexing.
-- **Privacy by architecture:** Live call status and media controls run strictly inside Onda via Android's Notification Access (`CATEGORY_CALL` / `CallStyle` notifications and `MediaSessionManager`). Regular notifications are ignored and never stored, and no dangerous phone, call-log, contacts, or `SYSTEM_ALERT_WINDOW` permissions are requested.
+- **Privacy by architecture:** Notifications, live calls, and media controls are handled **100% locally in memory** inside `OndaMediaListenerService` (protected by `android.permission.BIND_NOTIFICATION_LISTENER_SERVICE`). Notification text is never saved, logged, or transmitted; `VISIBILITY_SECRET` entries are skipped, and `VISIBILITY_PRIVATE` / OTP / banking alerts are masked. `INTERNET` and `ACCESS_NETWORK_STATE` are used **only** for search autocomplete when the **Web suggestions** toggle is turned on.
 - **A clean Rust + Android JNI reference:** Zero external Rust crates, exact NDK r28 `JNINativeInterface` bindings, **16 KB ELF page alignment**, and R8/ProGuard-ready release configs.
 
 ---
@@ -189,6 +189,8 @@ Contributions are welcome! When submitting or reviewing PRs:
 
 ## Privacy & License
 
-Onda performs all indexing, search, math, date parsing, and live call/media rendering locally on your device. No personal data leaves the phone.
+- **Notifications stay 100% on your device:** Notification Access (`OndaMediaListenerService`, guarded by Android's `BIND_NOTIFICATION_LISTENER_SERVICE`) runs strictly in RAM for inline app previews (1–2 latest on Home, all matching apps when scrolling alphabets), live call status, and media controls. Nothing is written to disk, printed to Logcat, or transmitted over the network; state is cleared immediately on disconnect/destroy.
+- **Sensitive alert protection:** `VISIBILITY_SECRET` notifications are skipped entirely. `VISIBILITY_PRIVATE` notifications fall back to `publicVersion` (or a generic placeholder), and OTP / 2FA / banking / UPI alerts are masked as `Sensitive alert · Content hidden for privacy`.
+- **Network usage is strictly opt-in:** `INTERNET` and `ACCESS_NETWORK_STATE` are used **only** for search autocomplete suggestions when **Settings → Behavior & Display → Web suggestions** is enabled (and are automatically skipped when offline). The Rust engine (`libonda_engine.so`) remains 100% offline with zero external dependencies.
 
 Licensed under the [MIT License](LICENSE).

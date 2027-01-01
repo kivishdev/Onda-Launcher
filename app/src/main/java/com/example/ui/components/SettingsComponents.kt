@@ -88,7 +88,6 @@ internal fun SettingsSectionHeader(
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)),
             ) {
                 Text(
                     text = badge,
@@ -105,8 +104,7 @@ internal fun SettingsSectionHeader(
 internal fun SettingsSectionCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.24f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f),
         tonalElevation = 1.dp,
         modifier = Modifier.fillMaxWidth(),
     ) {
@@ -117,7 +115,7 @@ internal fun SettingsSectionCard(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 internal fun SectionCardDivider() {
     HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f),
+        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
         thickness = 1.dp,
         modifier = Modifier.padding(horizontal = 16.dp),
     )
@@ -142,21 +140,12 @@ internal fun SettingsMenuRow(
             .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag(tag),
     ) {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            modifier = Modifier.size(40.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp),
+        )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -184,7 +173,6 @@ internal fun SettingsMenuRow(
             Surface(
                 shape = RoundedCornerShape(999.dp),
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
             ) {
                 Text(
                     text = badge,
@@ -255,7 +243,11 @@ internal fun <T> UnderlineSelectorRow(
                     ) {
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.labelLarge.copy(
+                            style = (if (options.size >= 4) {
+                                MaterialTheme.typography.labelMedium
+                            } else {
+                                MaterialTheme.typography.labelLarge
+                            }).copy(
                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                             ),
                             color = textColor,
@@ -274,7 +266,7 @@ internal fun <T> UnderlineSelectorRow(
             }
         }
         HorizontalDivider(
-            color = MaterialTheme.colorScheme.outlineVariant,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
             thickness = 1.dp,
         )
     }
@@ -287,14 +279,6 @@ internal fun FontPreviewTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.outlineVariant
-        },
-        label = "font_tile_border",
-    )
     val bgColor by animateColorAsState(
         targetValue = if (selected) {
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
@@ -312,7 +296,6 @@ internal fun FontPreviewTile(
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = bgColor,
-        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
         modifier = modifier
             .height(72.dp)
             .clip(RoundedCornerShape(14.dp))
@@ -384,32 +367,12 @@ internal fun ActionRowItem(
             .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag(tag),
     ) {
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = if (isPositiveState) {
-                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
-            } else {
-                MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)
-            },
-            border = BorderStroke(
-                1.dp,
-                if (isPositiveState) {
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-                } else {
-                    MaterialTheme.colorScheme.outlineVariant
-                },
-            ),
-            modifier = Modifier.size(40.dp),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp),
+        )
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -517,7 +480,7 @@ internal fun SettingsToggleRow(
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                 checkedTrackColor = MaterialTheme.colorScheme.primary,
                 checkedIconColor = MaterialTheme.colorScheme.primary,
-                uncheckedBorderColor = MaterialTheme.colorScheme.outline,
+                uncheckedBorderColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f),
                 uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 uncheckedTrackColor = MaterialTheme.colorScheme.surface,
             ),
@@ -533,14 +496,6 @@ internal fun WallpaperThumbnailTile(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.outlineVariant
-        },
-        label = "wallpaper_tile_border",
-    )
     val underlineHeight by animateDpAsState(
         targetValue = if (selected) 3.dp else 0.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -558,7 +513,11 @@ internal fun WallpaperThumbnailTile(
     ) {
         Surface(
             shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(if (selected) 2.dp else 1.dp, borderColor),
+            border = if (selected) {
+                BorderStroke(1.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f))
+            } else {
+                null
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(9f / 14f),
@@ -654,5 +613,83 @@ internal fun WallpaperThumbnailTile(
                 .clip(RoundedCornerShape(3.dp))
                 .background(MaterialTheme.colorScheme.primary),
         )
+    }
+}
+
+@Composable
+internal fun SystemWallpaperPreviewCard(
+    palette: com.example.data.SystemWallpaperPalette,
+    title: String,
+    subtitle: String,
+    statusLabel: String,
+    badgeLabel: String,
+) {
+    val c1 = palette.primaryColorArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.primaryContainer
+    val c2 = palette.secondaryColorArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.surfaceVariant
+    val c3 = palette.tertiaryColorArgb?.let { Color(it) } ?: MaterialTheme.colorScheme.background
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("wallpaper_system_preview_card"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.padding(14.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)),
+                modifier = Modifier
+                    .width(52.dp)
+                    .aspectRatio(9f / 14f),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(9f / 14f)
+                        .background(Brush.verticalGradient(colors = listOf(c1, c2, c3))),
+                )
+            }
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                    ) {
+                        Text(
+                            text = badgeLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = statusLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
     }
 }
