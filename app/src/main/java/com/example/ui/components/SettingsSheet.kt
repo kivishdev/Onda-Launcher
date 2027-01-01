@@ -268,35 +268,6 @@ fun SettingsSheet(
                     }
                 }
 
-                SectionLabel(stringResource(R.string.settings_island_preview))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    SegmentedChip(
-                        label = stringResource(R.string.settings_island_preview_music),
-                        selected = isPreviewMusicActive,
-                        tag = "preview_music_chip",
-                        onClick = onPreviewMusic,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SegmentedChip(
-                        label = stringResource(R.string.settings_island_preview_call),
-                        selected = isPreviewCallActive,
-                        tag = "preview_call_chip",
-                        onClick = onPreviewCall,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (isPreviewMusicActive || isPreviewCallActive) {
-                        SegmentedChip(
-                            label = stringResource(R.string.settings_island_preview_stop),
-                            selected = false,
-                            tag = "preview_stop_chip",
-                            onClick = onStopPreview,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
