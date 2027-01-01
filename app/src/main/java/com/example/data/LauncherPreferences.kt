@@ -24,6 +24,7 @@ class LauncherPreferences(private val context: Context) {
         val LAUNCH_COUNTS = stringPreferencesKey("launch_counts_packed")
         val LAST_LAUNCH = stringPreferencesKey("last_launch_packed")
         val THEME_MODE = intPreferencesKey("theme_mode")
+        val FONT_STYLE = intPreferencesKey("font_style")
         val PHYSICS_PRESET = intPreferencesKey("physics_preset")
         val SHOW_ICONS = booleanPreferencesKey("show_icons")
         val SHOW_WAVE_PREVIEW = booleanPreferencesKey("show_wave_preview")
@@ -52,6 +53,7 @@ class LauncherPreferences(private val context: Context) {
             launchCounts = decodeIntMap(p[Keys.LAUNCH_COUNTS]),
             lastLaunchTimes = decodeLongMap(p[Keys.LAST_LAUNCH]),
             themeMode = OndaThemeMode.fromId(p[Keys.THEME_MODE] ?: OndaThemeMode.OBSIDIAN.id),
+            fontStyle = com.example.ui.theme.OndaFontStyle.fromId(p[Keys.FONT_STYLE] ?: com.example.ui.theme.OndaFontStyle.SYSTEM.id),
             physicsPreset = PhysicsPreset.fromIndex(p[Keys.PHYSICS_PRESET] ?: PhysicsPreset.FLUID.index),
             showAppIcons = p[Keys.SHOW_ICONS] ?: true,
             showWavePreview = p[Keys.SHOW_WAVE_PREVIEW] ?: true,
@@ -128,6 +130,10 @@ class LauncherPreferences(private val context: Context) {
 
     suspend fun setThemeMode(mode: OndaThemeMode) {
         context.ondaDataStore.edit { it[Keys.THEME_MODE] = mode.id }
+    }
+
+    suspend fun setFontStyle(style: com.example.ui.theme.OndaFontStyle) {
+        context.ondaDataStore.edit { it[Keys.FONT_STYLE] = style.id }
     }
 
     suspend fun setPhysicsPreset(preset: PhysicsPreset) {

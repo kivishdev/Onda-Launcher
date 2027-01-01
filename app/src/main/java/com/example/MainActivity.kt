@@ -52,7 +52,10 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsStateWithLifecycle()
-            OndaTheme(themeMode = state.prefs.themeMode) {
+            OndaTheme(
+                themeMode = state.prefs.themeMode,
+                fontStyle = state.prefs.fontStyle,
+            ) {
                 LauncherRootScreen(viewModel = viewModel)
             }
         }

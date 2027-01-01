@@ -666,6 +666,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { preferences.setThemeMode(mode) }
     }
 
+    fun setFontStyle(style: com.example.ui.theme.OndaFontStyle) {
+        viewModelScope.launch { preferences.setFontStyle(style) }
+    }
+
     fun setPhysicsPreset(preset: PhysicsPreset) {
         engine.setPhysicsPreset(preset)
         viewModelScope.launch { preferences.setPhysicsPreset(preset) }

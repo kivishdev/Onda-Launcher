@@ -50,6 +50,7 @@ data class LauncherPrefs(
     val launchCounts: Map<String, Int> = emptyMap(),
     val lastLaunchTimes: Map<String, Long> = emptyMap(),
     val themeMode: OndaThemeMode = OndaThemeMode.OBSIDIAN,
+    val fontStyle: com.example.ui.theme.OndaFontStyle = com.example.ui.theme.OndaFontStyle.SYSTEM,
     val physicsPreset: PhysicsPreset = PhysicsPreset.FLUID,
     val showAppIcons: Boolean = true,
     val showWavePreview: Boolean = true,

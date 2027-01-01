@@ -376,6 +376,7 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
                 isPreviewMusicActive = state.previewTrack != null,
                 isPreviewCallActive = state.previewCall != null,
                 onSelectTheme = viewModel::setThemeMode,
+                onSelectFontStyle = viewModel::setFontStyle,
                 onSelectPreset = viewModel::setPhysicsPreset,
                 onToggleShowIcons = viewModel::setShowIcons,
                 onToggleWavePreview = viewModel::setShowWavePreview,

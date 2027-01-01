@@ -55,6 +55,7 @@ fun SettingsSheet(
     isPreviewMusicActive: Boolean,
     isPreviewCallActive: Boolean,
     onSelectTheme: (OndaThemeMode) -> Unit,
+    onSelectFontStyle: (com.example.ui.theme.OndaFontStyle) -> Unit,
     onSelectPreset: (PhysicsPreset) -> Unit,
     onToggleShowIcons: (Boolean) -> Unit,
     onToggleWavePreview: (Boolean) -> Unit,
@@ -163,6 +164,34 @@ fun SettingsSheet(
                     selected = prefs.themeMode == OndaThemeMode.OLED,
                     tag = "theme_oled_chip",
                     onClick = { onSelectTheme(OndaThemeMode.OLED) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            SectionLabel("Font style")
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                SegmentedChip(
+                    label = "System",
+                    selected = prefs.fontStyle == com.example.ui.theme.OndaFontStyle.SYSTEM,
+                    tag = "font_system_chip",
+                    onClick = { onSelectFontStyle(com.example.ui.theme.OndaFontStyle.SYSTEM) },
+                    modifier = Modifier.weight(1f),
+                )
+                SegmentedChip(
+                    label = "Serif",
+                    selected = prefs.fontStyle == com.example.ui.theme.OndaFontStyle.SERIF,
+                    tag = "font_serif_chip",
+                    onClick = { onSelectFontStyle(com.example.ui.theme.OndaFontStyle.SERIF) },
+                    modifier = Modifier.weight(1f),
+                )
+                SegmentedChip(
+                    label = "Mono",
+                    selected = prefs.fontStyle == com.example.ui.theme.OndaFontStyle.MONO,
+                    tag = "font_mono_chip",
+                    onClick = { onSelectFontStyle(com.example.ui.theme.OndaFontStyle.MONO) },
                     modifier = Modifier.weight(1f),
                 )
             }
