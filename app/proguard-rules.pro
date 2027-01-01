@@ -1,4 +1,7 @@
 # Onda Launcher R8 / ProGuard Rules
+# Keep shrinking + obfuscation enabled, but disable aggressive bytecode
+# optimizations that can break startup on Compose / DataStore / ML Kit.
+-dontoptimize
 
 # ---------------------------------------------------------------------------
 # 1. Rust Native JNI Bridge (CRITICAL)
