@@ -241,7 +241,7 @@ fun AppRowItem(
                             fontWeight = FontWeight.Normal,
                         ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.88f),
-                        maxLines = 1,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("app_notification_preview_${app.packageName}"),
                     )

@@ -445,8 +445,13 @@ class OndaMediaListenerService : NotificationListenerService() {
         private var activeEndCallIntent: PendingIntent? = null
 
         fun updateViewportWatch(isOnHome: Boolean, packages: Set<String>) {
+            val wasOnHome = watchingHome
             watchingHome = isOnHome
             watchedPackages = packages
+            // Single on-demand snapshot when opening App Drawer (zero per-scroll-frame IPC).
+            if (wasOnHome && !isOnHome) {
+                serviceInstance?.scanActiveNotifications()
+            }
         }
 
         fun clearPackageNotifications(packageName: String) {
