@@ -222,50 +222,34 @@ class OndaMediaListenerService : NotificationListenerService() {
         var title: String
         var text: String
 
-        if (notification.visibility == Notification.VISIBILITY_PRIVATE) {
-            val publicExtras = notification.publicVersion?.extras
-            title = sanitizeNotificationText(
-                publicExtras?.getCharSequence(Notification.EXTRA_TITLE),
-                maxLen = 48,
-            )
+        val extras = notification.extras ?: return null
+        title = sanitizeNotificationText(
+            extras.getCharSequence(Notification.EXTRA_TITLE),
+            maxLen = 48,
+        )
+        text = sanitizeNotificationText(
+            extras.getCharSequence(Notification.EXTRA_TEXT),
+            maxLen = 80,
+        )
+        if (text.isBlank()) {
             text = sanitizeNotificationText(
-                publicExtras?.getCharSequence(Notification.EXTRA_TEXT),
+                extras.getCharSequence(Notification.EXTRA_BIG_TEXT),
                 maxLen = 80,
             )
-            if (title.isBlank() && text.isBlank()) {
-                title = ""
-                text = PRIVATE_PLACEHOLDER_TEXT
-            }
-        } else {
-            val extras = notification.extras ?: return null
-            title = sanitizeNotificationText(
-                extras.getCharSequence(Notification.EXTRA_TITLE),
-                maxLen = 48,
-            )
-            text = sanitizeNotificationText(
-                extras.getCharSequence(Notification.EXTRA_TEXT),
-                maxLen = 80,
-            )
-            if (text.isBlank()) {
-                text = sanitizeNotificationText(
-                    extras.getCharSequence(Notification.EXTRA_BIG_TEXT),
-                    maxLen = 80,
-                )
-            }
-            if (text.isBlank()) {
-                val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
-                if (!lines.isNullOrEmpty()) {
-                    text = sanitizeNotificationText(lines.lastOrNull(), maxLen = 80)
-                }
-            }
-            if (text.isBlank()) {
-                text = sanitizeNotificationText(
-                    extras.getCharSequence(Notification.EXTRA_SUB_TEXT),
-                    maxLen = 80,
-                )
-            }
-            if (title.isBlank() && text.isBlank()) return null
         }
+        if (text.isBlank()) {
+            val lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            if (!lines.isNullOrEmpty()) {
+                text = sanitizeNotificationText(lines.lastOrNull(), maxLen = 80)
+            }
+        }
+        if (text.isBlank()) {
+            text = sanitizeNotificationText(
+                extras.getCharSequence(Notification.EXTRA_SUB_TEXT),
+                maxLen = 80,
+            )
+        }
+        if (title.isBlank() && text.isBlank()) return null
 
         if (isSensitiveContent(title, text)) {
             title = SENSITIVE_PLACEHOLDER_TITLE
