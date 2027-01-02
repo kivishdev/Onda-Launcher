@@ -197,17 +197,6 @@ fun ClockHeader(
                 style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.6.sp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Box(
-                modifier = Modifier
-                    .size(4.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-            )
-            Text(
-                text = "$appCount",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-            )
         }
         if (pullHintProgress > 0.04f) {
             Spacer(modifier = Modifier.height(10.dp))
