@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.ondalauncher.vqxtrw"
     minSdk = 26
     targetSdk = 37
-    versionCode = 12
-    versionName = "1.0.12"
+    versionCode = 13
+    versionName = "1.0.13"
 
     ndk {
       abiFilters += listOf("arm64-v8a")
