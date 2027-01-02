@@ -1,0 +1,12 @@
+HSPLcom/example/MainActivity;-><init>()V
+HSPLcom/example/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/example/MainActivity;->onResume()V
+HSPLcom/example/engine/OndaNativeBridge;-><clinit>()V
+HSPLcom/example/engine/OndaEngineSession;-><init>()V
+HSPLcom/example/engine/OndaEngineSession;->stepFrame(F)Lkotlin/Pair;
+HSPLcom/example/engine/OndaEngineSession;->computeAppLayouts(II)[F
+HSPLcom/example/viewmodel/LauncherViewModel;-><init>(Landroid/app/Application;)V
+HSPLcom/example/ui/screens/LauncherRootScreenKt;->LauncherRootScreen(Lcom/example/viewmodel/LauncherViewModel;Landroidx/compose/runtime/Composer;I)V
+HSPLcom/example/ui/screens/LauncherHomeContentKt;->LauncherHomeContent
+HSPLcom/example/ui/components/AppRowItemKt;->AppRowItem
+HSPLcom/example/ui/theme/ThemeKt;->OndaTheme

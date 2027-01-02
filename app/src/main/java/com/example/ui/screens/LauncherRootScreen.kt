@@ -399,30 +399,34 @@ fun LauncherRootScreen(viewModel: LauncherViewModel) {
             onEndCall = viewModel::endActiveCall,
         )
 
-        SearchOverlay(
-            visible = state.isSearchOpen,
-            query = state.searchQuery,
-            searchResults = state.searchResults,
-            webSuggestions = state.webSuggestions,
-            showWebSuggestions = state.showWebSuggestions,
-            showAppIcons = state.prefs.showAppIcons,
-            smartResult = state.smartResult,
-            isSmartSearching = state.isSmartSearching,
-            calculatorApp = state.calculatorApp,
-            calendarApp = state.calendarApp,
-            onQueryChanged = viewModel::onQueryChanged,
-            onLaunchApp = { app -> viewModel.launchWithSpringTransition(app, rootHeightPx * 0.5f) },
-            onLongPressApp = viewModel::openAppMenu,
-            onOpenWebSearch = viewModel::openWebSearch,
-            onOpenCalculator = viewModel::openCalculator,
-            onOpenCalendarAtDate = viewModel::openCalendarAtDate,
-            onDismiss = viewModel::closeSearch,
-        )
+        if (state.isSearchOpen) {
+            SearchOverlay(
+                visible = true,
+                query = state.searchQuery,
+                searchResults = state.searchResults,
+                webSuggestions = state.webSuggestions,
+                showWebSuggestions = state.showWebSuggestions,
+                showAppIcons = state.prefs.showAppIcons,
+                smartResult = state.smartResult,
+                isSmartSearching = state.isSmartSearching,
+                calculatorApp = state.calculatorApp,
+                calendarApp = state.calendarApp,
+                onQueryChanged = viewModel::onQueryChanged,
+                onLaunchApp = { app -> viewModel.launchWithSpringTransition(app, rootHeightPx * 0.5f) },
+                onLongPressApp = viewModel::openAppMenu,
+                onOpenWebSearch = viewModel::openWebSearch,
+                onOpenCalculator = viewModel::openCalculator,
+                onOpenCalendarAtDate = viewModel::openCalendarAtDate,
+                onDismiss = viewModel::closeSearch,
+            )
+        }
 
-        AppLaunchTransitionOverlay(
-            launchingApp = state.launchingApp,
-            progress = frame.appOpenProgress,
-        )
+        if (state.launchingApp != null) {
+            AppLaunchTransitionOverlay(
+                launchingApp = state.launchingApp,
+                progress = frame.appOpenProgress,
+            )
+        }
 
         state.selectedAppForMenu?.let { app ->
             AppActionSheet(
