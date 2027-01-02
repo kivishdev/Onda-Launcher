@@ -137,6 +137,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     val needsFramePulse: StateFlow<Long> = _needsFramePulse.asStateFlow()
 
     init {
+        val cachedPinned = loadCachedPinnedApps()
+        if (cachedPinned.isNotEmpty()) {
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    favoriteApps = cachedPinned,
+                )
+            }
+        }
         // On 2 GB RAM devices, defer ML Kit initialization until the user actually opens Search.
         if (!repository.isLowRamDevice) {
             smartEngine.warmupModel()
@@ -558,11 +567,55 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 isDefaultLauncher = prepared.isDefaultLauncher,
             )
         }
+        saveCachedPinnedApps(prepared.favoriteApps)
         if (prepared.effectivePrefs.showAppIcons) {
             // Warm ONLY the 6-12 pinned Home apps; the rest stay untouched until scrolled into view.
             schedulePinnedIconPreload(prepared.favoriteApps)
         }
         requestFrame()
+    }
+
+    private fun loadCachedPinnedApps(): List<InstalledApp> {
+        val raw = appContext.getSharedPreferences("onda_pinned_cache", android.content.Context.MODE_PRIVATE)
+            .getString("pinned_tsv", null)
+            .orEmpty()
+        if (raw.isBlank()) return emptyList()
+        val out = ArrayList<InstalledApp>()
+        for (line in raw.lineSequence()) {
+            val parts = line.split('\t')
+            if (parts.size < 4) continue
+            val id = parts[0].toIntOrNull() ?: continue
+            val label = parts[1].trim()
+            val pkg = parts[2].trim()
+            val act = parts[3].trim()
+            if (label.isEmpty() || pkg.isEmpty()) continue
+            out.add(
+                InstalledApp(
+                    id = id,
+                    label = label,
+                    packageName = pkg,
+                    activityName = act,
+                    isFavorite = true,
+                    bucketIndex = 0,
+                )
+            )
+        }
+        return out
+    }
+
+    private fun saveCachedPinnedApps(favorites: List<InstalledApp>) {
+        val tsv = buildString {
+            for (app in favorites) {
+                append(app.id).append('\t')
+                    .append(app.label.replace('\t', ' ').replace('\n', ' ')).append('\t')
+                    .append(app.packageName.replace('\t', ' ').replace('\n', ' ')).append('\t')
+                    .append(app.activityName.replace('\t', ' ').replace('\n', ' ')).append('\n')
+            }
+        }
+        appContext.getSharedPreferences("onda_pinned_cache", android.content.Context.MODE_PRIVATE)
+            .edit()
+            .putString("pinned_tsv", tsv)
+            .apply()
     }
 
     private fun buildTelemetry(): EngineTelemetry = engine.readTelemetry().copy(
